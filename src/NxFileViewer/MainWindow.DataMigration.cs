@@ -12,7 +12,7 @@ public partial class MainWindow
     private void RefreshDataMigration()
     {
         var source = _dataMigrationCompleted ? null : ViewerDataDirectory.MigrationSource();
-        MigrateDataButton.Content = MigrationText("Programmdaten umziehen…", "Migrate application data…");
+        MigrateDataButton.Content = _text.DataMigrationTitle + "…";
         MigrateDataButton.IsVisible = source != null;
     }
 
@@ -23,9 +23,8 @@ public partial class MainWindow
         var destination = ViewerDataDirectory.NewRoot;
         using var job = LockWorkspace(SettingsTab);
         if (!await ConfirmPluginCleanupAsync(
-            MigrationText("Programmdaten umziehen", "Migrate application data"),
-            MigrationText("Daten in den neuen Ordner kopieren? Vorhandene Dateien bleiben erhalten.",
-                "Copy data to the new folder? Existing files will be kept.") +
+            _text.DataMigrationTitle,
+            _text.DataMigrationConfirm +
             Environment.NewLine + source + Environment.NewLine + destination)) return;
         try
         {
@@ -33,9 +32,7 @@ public partial class MainWindow
             if (_closed) return;
             _dataMigrationCompleted = true;
             RefreshDataMigration();
-            UpdateStatus.Text = MigrationText(
-                $"Kopiert: {result.Copied}. Bereits vorhanden: {result.Conflicts}. Bitte NxFileViewer neu starten.",
-                $"Copied: {result.Copied}. Already present: {result.Conflicts}. Restart NxFileViewer.");
+            UpdateStatus.Text = string.Format(_text.DataMigrationComplete, result.Copied, result.Conflicts);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
         {
@@ -43,6 +40,4 @@ public partial class MainWindow
         }
     }
 
-    private string MigrationText(string german, string english) =>
-        _text.CultureName.StartsWith("de", StringComparison.OrdinalIgnoreCase) ? german : english;
 }

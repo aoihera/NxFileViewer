@@ -1,0 +1,15 @@
+services:
+  nxfileviewer:
+    image: "ghcr.io/sandmaennchen5/fork_nxfileviewer:${NXFV_IMAGE_TAG:-latest}"
+    build: .
+    init: true
+    ports:
+      - "${NXFV_BIND_ADDRESS:-127.0.0.1}:${NXFV_PORT:-6080}:6080"
+    volumes:
+      - viewer-data:/opt/nxfileviewer/NxFileViewerFork-Daten
+      - viewer-home:/home/app
+      - "${NXFV_GAMES_DIR:?Set NXFV_GAMES_DIR to your games folder}:/games:ro"
+
+volumes:
+  viewer-data:
+  viewer-home:

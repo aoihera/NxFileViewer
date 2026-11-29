@@ -10,6 +10,15 @@ namespace Emignatik.NxFileViewer.Test.Services.KeysManagement;
 [Collection("Avalonia desktop")]
 public sealed class KeyReloadTest
 {
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void MissingKeyFileDoesNotReturnAnEmptyConfiguredPath(string configured)
+    {
+        var name = System.Guid.NewGuid().ToString("N") + ".keys";
+        Assert.Null(MainWindow.ResolveKeyFile(configured, name));
+    }
+
     [Fact]
     public Task ReloadDiscoversAndRevalidatesKeysCopiedIntoProgramDirectory() =>
         AvaloniaWorkspace.RunAsync(() =>

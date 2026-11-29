@@ -1,0 +1,21 @@
+FROM mcr.microsoft.com/dotnet/sdk:10.0-noble AS build
+WORKDIR /source
+COPY . .
+WORKDIR /source/src
+RUN dotnet publish NxFileViewer/NxFileViewer.csproj -c Release -o /publish --self-contained false
+
+FROM mcr.microsoft.com/dotnet/runtime:10.0-noble
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    fonts-dejavu-core libfontconfig1 libgl1 libice6 libsm6 libx11-6 libxext6 libxi6 \
+    libxrandr2 novnc openbox websockify x11-utils x11vnc xvfb \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /opt/nxfileviewer
+COPY --from=build /publish/ ./
+COPY docker/start-novnc.sh /usr/local/bin/start-novnc
+RUN sed -i 's/\r$//' /usr/local/bin/start-novnc \
+    && chmod 755 /usr/local/bin/start-novnc \
+    && install -d -o app -g app NxFileViewerFork-Daten /home/app/.switch /games
+ENV HOME=/home/app DISPLAY=:99
+USER app
+EXPOSE 6080
+ENTRYPOINT ["/usr/local/bin/start-novnc"]

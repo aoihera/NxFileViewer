@@ -170,7 +170,7 @@ public partial class MainWindow
         var local = Path.Combine(ViewerDataDirectory.Root, name);
         if (File.Exists(local)) return local;
         var profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".switch", name);
-        return File.Exists(profile) ? profile : custom;
+        return File.Exists(profile) ? profile : null;
     }
     private async void ChooseTitleKeys(object? sender, RoutedEventArgs e)
     {

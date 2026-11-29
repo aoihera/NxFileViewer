@@ -19,6 +19,33 @@ foreach ($location in (@($config.FirmwareHashes) + $titleSources)) {
  }
 }
 foreach ($repository in @($config.NszRepository,$config.NandRepository,$config.ExplorerRepository,$config.RustPackageRepository,$config.KronosPackageRepository,$config.RustDesktopRepository)) { Assert-Repository $repository }
+if ($null -ne $config.ProjectRepository) { Assert-Repository $config.ProjectRepository }
+function Assert-PluginAsset([object]$asset, [string]$placeholder = '') {
+ if ($asset -isnot [string] -or $asset.Length -gt 200) { throw 'Expected a plugin asset filename.' }
+ if ($placeholder) { $asset = $asset.Replace($placeholder, '1') }
+ if ($asset -cnotmatch '\A[A-Za-z0-9][A-Za-z0-9._-]*\z') { throw 'Invalid plugin asset filename.' }
+}
+if ($config.PSObject.Properties.Name -contains 'PluginPlatforms') {
+ if ($config.PluginPlatforms -isnot [pscustomobject]) { throw 'Expected plugin platform mappings.' }
+ foreach ($plugin in $config.PluginPlatforms.PSObject.Properties) {
+  if ($plugin.Name -cnotin @('Nsz','Nand','Rust','Desktop','Kronos') -or $plugin.Value -isnot [pscustomobject]) { throw 'Invalid plugin platform mapping.' }
+  $placeholder = switch -CaseSensitive ($plugin.Name) { 'Nand' {'{tag}'} 'Kronos' {'{version}'} default {''} }
+  foreach ($runtime in $plugin.Value.PSObject.Properties) {
+   if ($runtime.Name -cnotmatch '\A(?:win|linux|osx)-(?:x86|x64|arm|arm64)\z' -or $runtime.Value -isnot [pscustomobject] -or
+       ($plugin.Name -in @('Nand','Kronos') -and $runtime.Name -cnotlike 'win-*')) { throw 'Invalid runtime for plugin.' }
+   Assert-PluginAsset $runtime.Value.Asset $placeholder
+   if ($null -ne $runtime.Value.FallbackAsset) {
+    if ($plugin.Name -ne 'Nsz' -or $runtime.Name -cnotlike 'win-*') { throw 'Unexpected plugin fallback asset.' }
+    Assert-PluginAsset $runtime.Value.FallbackAsset
+   }
+  }
+ }
+}
+foreach ($link in @($config.DiscordUrl,$config.BuyMeACoffeeUrl)) {
+ if ($null -eq $link) { continue }
+ $uri = $null
+ if ($link -isnot [string] -or $link.Length -gt 4096 -or $link -match '[\x00-\x1f\x7f-\x9f]' -or ![Uri]::TryCreate($link,[UriKind]::Absolute,[ref]$uri) -or $uri.Scheme -ne 'https' -or $uri.UserInfo -or $uri.Fragment) { throw 'Expected a public HTTPS project link without credentials or fragments.' }
+}
 foreach ($template in @($config.TitlePageUrl,$config.TitleInfoApiUrl,$config.NLibApiUrl,$config.NxContentPageUrl)) {
  if ($template -isnot [string] -or !$template.Contains('{TitleId}') -or $template.Length -gt 4096 -or $template -match '[\x00-\x1f]') { throw 'Expected URL template with {TitleId}.' }
  $url = $template.Replace('{TitleId}','0100000000000000').Replace('{Language}','en')

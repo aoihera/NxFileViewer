@@ -24,6 +24,29 @@ function supportSetTestId(PDO $db, string $adminId, string $supportId, bool $mar
     supportQuery($db, $sql, [$adminId, $internalId]);
 }
 
+function supportDeleteId(PDO $db, string $supportId): bool {
+    $db->beginTransaction();
+    try {
+        $internalId = supportQuery($db, databaseSql($db,
+            'SELECT internal_id FROM support_profiles WHERE support_id = ?',
+            'SELECT internal_id FROM support_profiles WHERE support_id = ? FOR UPDATE'), [$supportId])->fetchColumn();
+        if ($internalId === false || supportQuery($db, 'DELETE FROM support_profiles WHERE internal_id = ?
+            AND NOT EXISTS (SELECT 1 FROM support_issues WHERE internal_id = ?)
+            AND NOT EXISTS (SELECT 1 FROM feedback_queue WHERE internal_id = ? OR support_id = ?)',
+            [$internalId, $internalId, $internalId, $supportId])->rowCount() !== 1) {
+            $db->rollBack();
+            return false;
+        }
+        foreach (['usage_statistics', 'usage_daily', 'usage_report_modes', 'usage_program_delivery', 'support_test_ids'] as $table)
+            supportQuery($db, "DELETE FROM $table WHERE internal_id = ?", [$internalId]);
+        $db->commit();
+        return true;
+    } catch (Throwable $error) {
+        if ($db->inTransaction()) $db->rollBack();
+        throw $error;
+    }
+}
+
 function supportOverview(PDO $db, int $days, ?int $now = null): array {
     $cutoff = ($now ?? time()) - $days * 86400;
     $row = supportQuery($db, 'SELECT COUNT(*) AS total,

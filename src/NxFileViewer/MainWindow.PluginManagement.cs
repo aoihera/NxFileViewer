@@ -8,6 +8,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Threading;
+using Emignatik.NxFileViewer.Services;
 using Emignatik.NxFileViewer.Services.BackgroundTask;
 using Emignatik.NxFileViewer.Services.Nand;
 using Emignatik.NxFileViewer.Services.Nsz;
@@ -24,7 +25,7 @@ public partial class MainWindow
     {
         ManagedPluginRows.Children.Clear();
         _pluginUpdateMessages.Clear();
-        var config = Emignatik.NxFileViewer.Services.ExternalSources.Current;
+        var config = ExternalSources.Current;
 
         var settings = new AppSettings
         {
@@ -43,18 +44,16 @@ public partial class MainWindow
         var nsz = new NszPluginManager(settings, NullLogger<NszPluginManager>.Instance, Path.Combine(pluginRoot, "NSZ"));
         var versions = new PackageVersionStore(settings, engineRoot);
         var installer = new PackageEngineInstaller(rootDirectory: engineRoot);
-        var windows = OperatingSystem.IsWindows();
-        var windows64 = windows && Environment.Is64BitOperatingSystem;
 
         AddPluginRow(CreateManagedPluginSection("NxNandManager", config.NandRepository,
             nand.InstalledVersion ?? ReadInstalledVersion(settings.NandExecutablePath), settings.NandPluginActive,
             nand.UpdateAsync, nand.CanRollback, nand.Rollback, nand.OldVersionDirectories, nand.RemoveOldVersions, SaveNand,
-            supportsManagement: windows));
+            supportsManagement: ExternalSources.PluginPackage("Nand") != null));
         AddPluginRow(CreateManagedPluginSection("nicoboss/nsz", config.NszRepository,
             nsz.InstalledVersion ?? ReadInstalledVersion(settings.NszExecutablePath), settings.NszPluginActive,
             (progress, token) => nsz.UpdateAsync(progress, token), nsz.CanRollback, nsz.Rollback,
             nsz.OldVersionDirectories, nsz.RemoveOldVersions, SaveNsz, nsz.RootDirectory,
-            supportsManagement: windows || NszPluginManager.SupportsLinuxPackages));
+            supportsManagement: ExternalSources.PluginPackage("Nsz") != null));
         var rust = CreatePackageSection("nscb_rust", config.RustPackageRepository, PackageComponent.Rust,
             (progress, token) => installer.InstallAsync(PackageEngine.Rust, progress, token));
         var desktop = CreatePackageSection("NSCB Desktop", config.RustDesktopRepository, PackageComponent.Desktop, installer.InstallDesktopAsync);
@@ -97,7 +96,7 @@ public partial class MainWindow
             if (string.IsNullOrEmpty(version))
                 version = ReadInstalledVersion(component == PackageComponent.Kronos
                     ? Path.Combine(path, "runtime", "python.exe") : path);
-            var supportsManagement = windows64 || (component != PackageComponent.Kronos && PackageEngineInstaller.SupportsLinuxPackages);
+            var supportsManagement = ExternalSources.PluginPackage(component.ToString()) != null;
             return CreateManagedPluginSection(name, repository, version, supportsManagement,
                 async (progress, token) =>
                 {

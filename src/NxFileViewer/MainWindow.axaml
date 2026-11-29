@@ -54,7 +54,7 @@
             </Border>
             <StackPanel HorizontalAlignment="Center" Margin="0,0,0,10" Spacing="4">
               <TextBlock x:Name="HomePollNotice" HorizontalAlignment="Center" IsVisible="False" Foreground="{DynamicResource FontBrush.Warning}" />
-              <Button x:Name="HomePollButton" Click="OpenPolls" HorizontalAlignment="Center" IsVisible="False" />
+              <Button x:Name="HomePollButton" Content="{Binding Info_ViewPolls}" Click="OpenPolls" HorizontalAlignment="Center" IsVisible="False" />
             </StackPanel>
             <StackPanel x:Name="HomeUpdatePanel" IsVisible="False" Margin="14,0,14,12" Spacing="6">
               <TextBlock x:Name="HomeUpdateText" HorizontalAlignment="Center" IsVisible="False" Classes="update-available" TextWrapping="Wrap" />
@@ -107,7 +107,7 @@
               <Button Classes="home-navigation" Tag="InfoTab" Click="NavigateWorkspace">
                 <StackPanel Orientation="Horizontal" Spacing="8" MinHeight="20">
                   <TextBlock Text="Info" VerticalAlignment="Center" />
-                  <TextBlock x:Name="HomeReportLabel" VerticalAlignment="Center" />
+                  <TextBlock x:Name="HomeReportLabel" Text="{Binding Info_ReportIssue}" VerticalAlignment="Center" />
                 </StackPanel>
               </Button>
             </WrapPanel>
@@ -574,8 +574,8 @@
           <StackPanel Spacing="6">
             <Border Classes="overview-group">
               <StackPanel Spacing="4">
-                <TextBlock Text="Eingabe" FontWeight="Bold" />
-                <TextBlock Classes="overview-label" Text="Eingabepfad" />
+                <TextBlock Text="{Binding RenamingTool_GroupBoxInput}" FontWeight="Bold" />
+                <TextBlock Classes="overview-label" Text="{Binding RenamingTool_InputPath}" />
                 <Grid ColumnDefinitions="*,Auto">
                   <TextBox x:Name="RenameInputPath" TextChanged="RenameInputChanged" />
                   <Button Grid.Column="1" Content="…" Click="ChooseRenameFolder" />
@@ -585,10 +585,10 @@
                   <TextBox x:Name="RenameOutputPath" TextChanged="RenamePreviewInputChanged" />
                   <Button Grid.Column="1" Content="…" Click="ChooseRenameDestination" />
                 </Grid>
-                <TextBlock Classes="overview-label" Text="Filter" />
+                <TextBlock Classes="overview-label" Text="{Binding RenamingTool_FileFilters}" />
                 <StackPanel Orientation="Horizontal" Spacing="8">
                   <TextBox x:Name="RenameFilter" Text="*.nsp;*.nsz;*.xci;*.xcz" Width="240" TextChanged="RenamePreviewInputChanged" />
-                  <CheckBox x:Name="RenameRecursive" Content="Unterverzeichnisse einbeziehen" IsChecked="True" IsCheckedChanged="RenamePreviewInputChanged" />
+                  <CheckBox x:Name="RenameRecursive" Content="{Binding RenamingTool_IncludeSubDirectories}" IsChecked="True" IsCheckedChanged="RenamePreviewInputChanged" />
                   <CheckBox x:Name="RenameAutoClose" Content="{Binding RenamingTool_AutoCloseOpenedFile}" IsChecked="True" Margin="10,0,0,0" />
                   <CheckBox x:Name="RenameCompactPaths" IsCheckedChanged="RenamePathDisplayChanged" Margin="10,0,0,0" />
                 </StackPanel>
@@ -735,13 +735,7 @@
                       <Grid ColumnDefinitions="*,*">
                         <StackPanel>
                           <TextBlock Classes="overview-label" Text="{Binding SettingsView_Title_Language}" />
-                          <ComboBox x:Name="LanguageChoice" MinWidth="220">
-                            <ComboBoxItem Content="Auto" Tag="" />
-                            <ComboBoxItem Content="Deutsch" Tag="de" />
-                            <ComboBoxItem Content="English" Tag="en" />
-                            <ComboBoxItem Content="Français" Tag="fr" />
-                            <ComboBoxItem Content="Español" Tag="es" />
-                          </ComboBox>
+                          <ComboBox x:Name="LanguageChoice" MinWidth="220" />
                         </StackPanel>
                         <StackPanel Grid.Column="1">
                           <TextBlock Text="{Binding SettingsView_Title_Theme}" />
@@ -943,7 +937,7 @@
                       <StackPanel x:Name="PluginGeneralHost" Margin="16" Spacing="8" />
                     </ScrollViewer>
                   </TabItem>
-                  <TabItem Header="Komprimieren / Dekomprimieren">
+                  <TabItem Header="{Binding Plugin_Compression}">
                     <ScrollViewer>
                       <StackPanel Margin="16" Spacing="8">
                         <Border Classes="overview-group">
@@ -1122,7 +1116,7 @@
           <ListBox x:Name="SessionLog" Grid.Row="1">
             <ListBox.ContextMenu>
               <ContextMenu>
-                <MenuItem Header="Kopieren" Click="CopySelectedLog" />
+                <MenuItem Header="{Binding MenuItem_CopyTextToClipboard}" Click="CopySelectedLog" />
                 <MenuItem Header="{Binding Log_ClearView}" Click="ClearLogView" />
               </ContextMenu>
             </ListBox.ContextMenu>
@@ -1160,23 +1154,24 @@
             <StackPanel Orientation="Horizontal" Spacing="12">
               <TextBlock x:Name="ProgramArchitectureText" FontWeight="Bold" Margin="0,0,0,8" />
               <TextBlock x:Name="ProgramRuntimeText" Margin="0,0,0,8" />
-              <TextBlock Text="UI: Avalonia" Margin="0,0,0,8" />
+              <TextBlock Text="{Binding Info_Interface, StringFormat='{}{0} · Avalonia'}" Margin="0,0,0,8" />
             </StackPanel>
             <TextBlock Text="{Binding Info_Description}" TextWrapping="Wrap" Margin="0,0,0,12" />
-            <Button Content="GitHub: sandmaennchen5/fork_NxFileViewer" Tag="https://github.com/sandmaennchen5/fork_NxFileViewer" Click="OpenInfoLink" HorizontalAlignment="Left" Margin="0,0,0,8" />
+            <Button x:Name="ProjectGitHubButton" Click="OpenInfoLink" HorizontalAlignment="Left" Margin="0,0,0,8" />
             <WrapPanel Margin="0,0,0,16">
-              <Button Content="Fehler / Funktionswunsch melden" Click="OpenFeedback" Margin="0,0,8,0" />
-              <Button x:Name="PollsInfoButton" Content="Umfragen" Click="OpenPolls" Margin="0,0,8,0" />
-              <Button Content="Discord" Tag="https://discord.gg/tjvhd3jw3d" Click="OpenInfoLink" />
+              <Button Content="{Binding Info_Report}" Click="OpenFeedback" Margin="0,0,8,0" />
+              <Button x:Name="PollsInfoButton" Content="{Binding Info_Polls}" Click="OpenPolls" Margin="0,0,8,0" />
+              <Button x:Name="ProjectDiscordButton" Content="Discord" Click="OpenInfoLink" Margin="0,0,8,0" />
+              <Button x:Name="ProjectCoffeeButton" Content="{Binding Info_Coffee}" Click="OpenInfoLink" />
             </WrapPanel>
-            <TextBlock Text="Support-ID" Margin="0,0,0,6" />
+            <TextBlock Text="{Binding Info_SupportId}" Margin="0,0,0,6" />
             <TextBox x:Name="SupportIdentityText" IsReadOnly="True" />
             <WrapPanel Margin="0,6,0,0">
-              <Button x:Name="RefreshSupportButton" Content="Support-ID aktualisieren" Click="RefreshSupportIdentity" Margin="0,0,8,0" />
-              <Button x:Name="CopySupportButton" Content="Kopieren" Click="CopySupportIdentity" Margin="0,0,8,0" />
-              <Button x:Name="SearchSupportButton" Content="Meine Meldungen suchen" Click="SearchSupportIdentity" />
+              <Button x:Name="RefreshSupportButton" Content="{Binding Info_RefreshSupportId}" Click="RefreshSupportIdentity" Margin="0,0,8,0" />
+              <Button x:Name="CopySupportButton" Content="{Binding Info_CopySupportId}" Click="CopySupportIdentity" Margin="0,0,8,0" />
+              <Button x:Name="SearchSupportButton" Content="{Binding Info_SearchReports}" Click="SearchSupportIdentity" />
             </WrapPanel>
-            <TextBlock x:Name="SupportIdentityStatus" Text="Öffentlich in deinen Meldungen sichtbar." TextWrapping="Wrap" Margin="0,6,0,12" />
+            <TextBlock x:Name="SupportIdentityStatus" TextWrapping="Wrap" Margin="0,6,0,12" />
             <TextBlock Text="{Binding Info_Credits}" FontWeight="Bold" Margin="0,12" />
             <TextBlock x:Name="CreditsText" TextWrapping="Wrap" />
             <TextBlock Text="{Binding Info_Licenses}" FontWeight="Bold" Margin="0,12" />

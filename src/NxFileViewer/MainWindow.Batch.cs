@@ -439,7 +439,10 @@ public partial class MainWindow
             return new BatchRow(path, summary, error != null || corrupt || invalid || modified) { PreservePackageOrder = _preferences.SharedSettings.BatchSummaryPreservePackageOrder, Package = package, DisplayPath = display, Modified = File.GetLastWriteTimeUtc(path).Ticks, Verified = verify, VerificationChecks = checks, Original = original, Signature = signature, Integrity = integrity, Error = error ?? string.Join("; ", checks?.Where(c => c.Error != null).Select(c => c.Error) ?? Array.Empty<string>()), Structure = PackageStructureAnalyzer.GetDisplayName(package.Structure.ToString(), _text), Naming = _text.BatchNaming_Unchecked };
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or OverflowException or LibHac.Common.LibHacException or LibHac.NSZ.NczFormatException or ZstdSharp.ZstdException)
-        { return BatchSourceError(originalPath, display, ex.Message); }
+        {
+            QueueBatchFileTrace(display, ex.ToString());
+            return BatchSourceError(originalPath, display, ex.Message);
+        }
     }
     private async void VerifyBatchRows(object? sender, RoutedEventArgs e)
     {

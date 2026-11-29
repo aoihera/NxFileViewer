@@ -8,64 +8,32 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [4.2.0] - 2026-11-29
+
 ### Added
 
+- Add in-app updates for Linux AppImages and installed macOS app bundles. The updater checks the download, replaces the app at its existing path and restores the previous version if the updated app fails to open.
+- Build Linux executable ZIPs, direct AppImages and versioned AppImage ZIPs containing `NxFileViewerFork.AppImage`. Build macOS app bundles with Finder and Dock icons in direct DMGs and app ZIPs. The macOS updater prefers a matching DMG.
+- Offer separate GitHub Actions downloads for Windows, Linux, macOS and firmware hashes. Platform archives include the selected Viewer and LogViewer builds, and the Windows archive includes Explorer packages.
+- Create application-menu and desktop shortcuts from the Viewer on Linux, for both the standalone executable and the AppImage.
 - Add optional Linux ARM32 (`linux-arm`) publishing and updater validation for executable ZIPs. ARM32 remains disabled in the default release matrix.
-- Document how to run the headless publisher on Linux and macOS and how to build executable ZIPs, AppImages, DMGs and app-bundle ZIPs.
+- Add installation and data-path documentation for Windows, Linux and macOS, plus headless publishing instructions and upgrade paths for older versions.
 
 ### Changed
 
+- Migrate the Viewer, standalone LogViewer and Windows transition application to Avalonia. Expand single-file and batch inspection for SD contents, firmware, NAND, multipackages and MTP sources. Improve operation progress, batch history and log display.
+- Store program data alongside the Windows or Linux executable or AppImage in `NxFileViewerFork-Daten`. Offer to copy eligible existing data. On macOS, use `~/Library/Application Support/NxFileViewer Fork/` and copy existing data from inside the bundle on first launch, preserving destination files.
+- Standardize package names for AppImage, DMG, Explorer and firmware hashes. Display the application as **NxFileViewer Fork**. Tagged releases publish the Viewer, while the standalone LogViewer is available in the Actions archives.
+- Discover Viewer language files automatically. Use the shared translation keys for Info, feedback, polls and the system report dialog, with German, English, French and Spanish interface text.
+- Configure the supported platforms and package names for NSZ, NxNandManager, nscb_rust, NSCB Desktop and Kronos in `external-sources.json`.
 - Configure GitHub build and release architectures, package formats and .NET variants independently in the workflow settings and the Publish dialog. The prerelease matrix now includes packages without bundled .NET for Linux and macOS, plus direct macOS DMGs.
 - Let release builds select the Windows 4.0 transition updater, the legacy WPF ZIPs and the initial Avalonia ZIP layout independently.
-- Use .NET SDK 10.0.404, Microsoft.Extensions.Logging.Abstractions 10.0.15 and ZstdSharp.Port 0.9.1. Keep Dependabot package updates for Logging.Abstractions and Pkcs on 10.x and skip SDK major upgrades.
-
-## [4.1.2-beta4] - 2026-11-26
-
-### Added
-
-- Publish versioned Linux `.AppImage.zip` downloads containing a fixed `NxFileViewerFork.AppImage` filename. The updater verifies the ZIP and replaces the installed AppImage at its existing path. Direct AppImage downloads remain available for older updaters.
-- Offer separate GitHub Actions downloads: `win.zip`, `linux.zip`, `macos.zip` and `firmware-hashes.zip`. Platform archives include the selected Viewer and LogViewer builds. The Windows archive also includes the Explorer packages.
-
-### Changed
-
-- Store macOS app bundle data in `~/Library/Application Support/NxFileViewer Fork/`. The first launch copies existing settings, keys, plugins, logs and per-scan history ZIPs from the old bundle without overwriting files at the destination.
-- Standardize new package names for AppImage, DMG, Explorer and firmware hashes. The application is displayed as **NxFileViewer Fork**.
-- Publish the Viewer only in tagged releases and prereleases. The standalone LogViewer remains available in the GitHub Actions platform archives.
-- Document which older versions can update automatically and when a manual upgrade is needed.
+- Use Avalonia 12.2.0 for the applications and headless UI tests. Update the .NET SDK to 10.0.404, Microsoft.Extensions.Logging.Abstractions to 10.0.15, ZstdSharp.Port to 0.9.1 and SharpCompress to 0.50.12. Keep regular Dependabot updates for Logging.Abstractions and Pkcs on 10.x and skip SDK major upgrades.
 
 ### Fixed
 
-- Remove the Linux release check for the retired shortcut template.
-- Use the same Avalonia 12.2.0 version for the applications and headless UI tests.
-
-## [4.1.2-beta3] - 2026-11-26
-
-### Added
-
-- Add in-app updates for Linux AppImages and installed macOS app bundles. Updates verify the package checksum, keep the existing app path and restore the previous version if the updated app fails to open.
-- Publish macOS apps in a direct DMG and an app ZIP. Both include a Finder and Dock icon. The updater uses the matching DMG when available.
-- Add Linux application-menu and desktop shortcuts for both the AppImage and the standalone executable.
-- Add an installation guide for Windows, Linux and macOS with package selection, update instructions and data paths.
-
-### Changed
-
-- Use `NxFileViewerFork-Daten` beside the executable on Windows and Linux, or beside the AppImage. Offer to copy existing data from eligible older locations.
-- Use Avalonia for the Viewer, standalone LogViewer and transition application distribution.
-- Expand Avalonia single-file and batch inspection for SD contents, firmware, NAND, multipackages and MTP sources. Improve operation progress, batch history and log display.
-
-### Fixed
-
-- Respect the saved prerelease setting in Avalonia, including settings carried over from older installations. New configurations check stable releases by default.
-
-## [4.1.2-beta2] - 2026-11-23
-
-Release only for Linux and MacOS.
-Avalonia further rebuilt based on WPF.
-Still pending are detailed file views and batch check view
-
-## [4.1.2-beta1] - 2026-11-23
-
-Avalonia applications are the first converted versions and remain early beta software. The conversion is in progress; not all functions are implemented or tested, and full WPF feature parity is not yet available.
+- Report missing keys when no key file is found instead of failing with an empty path during batch checks. Improve warning and error contrast in the light log view.
+- Remove the obsolete Linux release check for the retired shortcut template.
 
 ## [4.1.1] - 2026-11-23
 

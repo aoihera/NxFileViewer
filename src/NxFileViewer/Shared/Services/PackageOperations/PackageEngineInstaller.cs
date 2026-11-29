@@ -3,7 +3,6 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Net.Http;
-using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading;
@@ -25,13 +24,10 @@ public sealed class PackageEngineInstaller(HttpClient? httpClient = null, string
     private const string PythonDigest = "4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3";
     private HttpClient Http => httpClient ?? Client;
 
-    internal static bool SupportsLinuxPackages => OperatingSystem.IsLinux() && RuntimeInformation.OSArchitecture == Architecture.X64;
-
     public async Task<string> InstallAsync(PackageEngine engine, IProgressReporter progress, CancellationToken token)
     {
-        if (!(OperatingSystem.IsWindows() && Environment.Is64BitOperatingSystem) &&
-            !(engine == PackageEngine.Rust && SupportsLinuxPackages))
-            throw new PlatformNotSupportedException("No compatible package engine installer for this platform.");
+        var package = ExternalSources.PluginPackage(engine.ToString())
+            ?? throw new PlatformNotSupportedException("No compatible package engine installer for this platform.");
         var root = Path.GetFullPath(rootDirectory ?? Path.Combine(AppContext.BaseDirectory, "Plugins", "PackageEngines"));
         var directory = Path.Combine(root, engine + "-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
@@ -41,8 +37,8 @@ public sealed class PackageEngineInstaller(HttpClient? httpClient = null, string
         {
             var result = engine switch
             {
-                PackageEngine.Rust => await InstallRust(directory, progress, token).ConfigureAwait(false),
-                PackageEngine.Kronos => await InstallKronos(directory, progress, token).ConfigureAwait(false),
+                PackageEngine.Rust => await InstallRust(directory, package.Asset, progress, token).ConfigureAwait(false),
+                PackageEngine.Kronos => await InstallKronos(directory, package.Asset, progress, token).ConfigureAwait(false),
                 _ => throw new ArgumentOutOfRangeException(nameof(engine))
             };
             token.ThrowIfCancellationRequested();
@@ -61,8 +57,8 @@ public sealed class PackageEngineInstaller(HttpClient? httpClient = null, string
 
     public async Task<string> InstallDesktopAsync(IProgressReporter progress, CancellationToken token)
     {
-        if (!(OperatingSystem.IsWindows() && Environment.Is64BitOperatingSystem) && !SupportsLinuxPackages)
-            throw new PlatformNotSupportedException("No compatible NSCB Desktop installer for this platform.");
+        var package = ExternalSources.PluginPackage("Desktop")
+            ?? throw new PlatformNotSupportedException("No compatible NSCB Desktop installer for this platform.");
         var root = Path.GetFullPath(rootDirectory ?? Path.Combine(AppContext.BaseDirectory, "Plugins", "PackageEngines"));
         var directory = Path.Combine(root, "Desktop-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
@@ -75,8 +71,7 @@ public sealed class PackageEngineInstaller(HttpClient? httpClient = null, string
             if (release.GetProperty("draft").GetBoolean() || release.GetProperty("prerelease").GetBoolean())
                 throw new InvalidDataException("Expected a stable NSCB Desktop release.");
             var assets = release.GetProperty("assets").EnumerateArray()
-                .Where(a => a.GetProperty("name").GetString() == (OperatingSystem.IsLinux()
-                    ? PackageEnginePaths.DesktopExecutableName : "nscb-desktop-windows-amd64.exe")).ToArray();
+                .Where(a => a.GetProperty("name").GetString() == package.Asset).ToArray();
             if (assets.Length != 1) throw new InvalidDataException("No unambiguous portable NSCB Desktop asset for this platform.");
             var asset = assets[0];
             var url = new Uri(asset.GetProperty("browser_download_url").GetString()!);
@@ -89,7 +84,7 @@ public sealed class PackageEngineInstaller(HttpClient? httpClient = null, string
                 throw new InvalidDataException("NSCB Desktop asset has no valid SHA-256 digest.");
             var path = Path.Combine(directory, PackageEnginePaths.DesktopExecutableName);
             await Download(url.AbsoluteUri, path, digest[7..], progress, token).ConfigureAwait(false);
-            if (OperatingSystem.IsLinux()) File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             PluginVersionStorage.AtomicWrite(Path.Combine(directory, "installation.json"),
                 new PluginInstallation(repository, release.GetProperty("tag_name").GetString(), Sha256: digest));
             return path;
@@ -100,7 +95,7 @@ public sealed class PackageEngineInstaller(HttpClient? httpClient = null, string
             throw;
         }
     }
-    private async Task<string> InstallRust(string directory, IProgressReporter progress, CancellationToken token)
+    private async Task<string> InstallRust(string directory, string assetName, IProgressReporter progress, CancellationToken token)
     {
         var repository = ExternalSources.Current.RustPackageRepository;
         var metadata = await GitHubUpdateRequests.For(httpClient).GetAsync(ExternalSources.ReleaseApi(repository), false, token).ConfigureAwait(false);
@@ -109,7 +104,7 @@ public sealed class PackageEngineInstaller(HttpClient? httpClient = null, string
         if (release.GetProperty("draft").GetBoolean() || release.GetProperty("prerelease").GetBoolean())
             throw new InvalidDataException("Expected a stable nscb_rust release.");
         var candidates = release.GetProperty("assets").EnumerateArray()
-            .Where(a => a.GetProperty("name").GetString() == PackageEnginePaths.RustExecutableName).ToArray();
+            .Where(a => a.GetProperty("name").GetString() == assetName).ToArray();
         if (candidates.Length != 1) throw new InvalidDataException("No unambiguous nscb_rust release asset for this platform.");
         var asset = candidates[0];
         var url = new Uri(asset.GetProperty("browser_download_url").GetString()!);
@@ -121,14 +116,14 @@ public sealed class PackageEngineInstaller(HttpClient? httpClient = null, string
             throw new InvalidDataException("The nscb_rust release asset has no SHA-256 digest.");
         var path = Path.Combine(directory, PackageEnginePaths.RustExecutableName);
         await Download(url.AbsoluteUri, path, digest[7..], progress, token).ConfigureAwait(false);
-        if (OperatingSystem.IsLinux()) File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         Run(path, new[] { "--help" }, directory, token);
         PluginVersionStorage.AtomicWrite(Path.Combine(directory, "installation.json"),
                 new PluginInstallation(repository, release.GetProperty("tag_name").GetString(), Sha256: digest));
         return path;
     }
 
-    private async Task<string> InstallKronos(string directory, IProgressReporter progress, CancellationToken token)
+    private async Task<string> InstallKronos(string directory, string runtimeAsset, IProgressReporter progress, CancellationToken token)
     {
         var repository = ExternalSources.Current.KronosPackageRepository;
         var metadata = await GitHubUpdateRequests.For(httpClient).GetAsync(
@@ -142,7 +137,7 @@ public sealed class PackageEngineInstaller(HttpClient? httpClient = null, string
         File.Delete(source);
         if (!File.Exists(Path.Combine(directory, "ztools", "squirrel.py"))) throw new InvalidDataException("Kronos source layout is incompatible.");
         var archive = Path.Combine(directory, "python.zip");
-        await Download($"https://www.python.org/ftp/python/{PythonVersion}/python-{PythonVersion}-embed-amd64.zip",
+        await Download($"https://www.python.org/ftp/python/{PythonVersion}/" + runtimeAsset.Replace("{version}", PythonVersion, StringComparison.Ordinal),
             archive, PythonDigest, progress, token).ConfigureAwait(false);
         var runtime = Path.Combine(directory, "runtime");
         Directory.CreateDirectory(runtime);

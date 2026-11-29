@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -17,16 +16,7 @@ namespace NxFileViewer.Avalonia;
 
 public partial class MainWindow : Window
 {
-    private ILocalizationKeys _text = GetText("");
-
-    private static ILocalizationKeys GetText(string language) => (string.IsNullOrEmpty(language)
-        ? CultureInfo.CurrentUICulture.TwoLetterISOLanguageName : language) switch
-    {
-        "de" => new LocalizationKeys_DE(),
-        "es" => new LocalizationKeys_ES(),
-        "fr" => new LocalizationKeys_FR(),
-        _ => new LocalizationKeys_EN()
-    };
+    private ILocalizationKeys _text = LocalizationCatalog.Resolve("");
     private int _openVersion;
     private bool _closed;
     private string? _openedPath;

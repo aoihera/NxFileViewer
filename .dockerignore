@@ -1,0 +1,7 @@
+.git
+**/bin
+**/obj
+**/NxFileViewerFork-Daten
+**/prod.keys
+**/title.keys
+**/dev.keys

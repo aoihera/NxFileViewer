@@ -14,21 +14,21 @@ env:
     Windows arch win-arm64
     Windows zip with-net
     Windows zip without-net
-    ## Linux arch linux-x64
-    ## Linux arch linux-arm64
+    Linux arch linux-x64
+    Linux arch linux-arm64
     ## Linux arch linux-arm
-    ## Linux zip with-net
-    ## Linux zip without-net
-    ## Linux appimage with-net
-    ## Linux appimage without-net
-    ## macOS arch osx-x64
-    ## macOS arch osx-arm64
-    ## macOS zip with-net
-    ## macOS zip without-net
-    ## macOS app with-net
-    ## macOS app without-net
-    ## macOS dmg with-net
-    ## macOS dmg without-net
+    Linux zip with-net
+    Linux zip without-net
+    Linux appimage with-net
+    Linux appimage without-net
+    macOS arch osx-x64
+    macOS arch osx-arm64
+    macOS zip with-net
+    macOS zip without-net
+    macOS app with-net
+    macOS app without-net
+    macOS dmg with-net
+    macOS dmg without-net
     compatibility win40
     compatibility wpf41
     compatibility avalonia-beta1

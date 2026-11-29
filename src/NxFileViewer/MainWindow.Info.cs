@@ -19,9 +19,14 @@ public partial class MainWindow
 
     private void InitializeInfo()
     {
-        var german = _text.CultureName.StartsWith("de", System.StringComparison.OrdinalIgnoreCase);
-        HomePollButton.Content = german ? "Umfragen ansehen" : "View polls";
-        HomeReportLabel.Text = german ? "Fehler melden" : "Report an issue";
+        SupportIdentityStatus.Text = _text.Info_SupportPublic;
+        var sources = ExternalSources.Current;
+        ProjectGitHubButton.Content = "GitHub: " + (sources.ProjectRepository ?? sources.ExplorerRepository);
+        ProjectGitHubButton.Tag = sources.ProjectGitHubUrl;
+        ProjectDiscordButton.Tag = sources.DiscordUrl;
+        ProjectDiscordButton.IsVisible = sources.DiscordUrl != null;
+        ProjectCoffeeButton.Tag = sources.BuyMeACoffeeUrl;
+        ProjectCoffeeButton.IsVisible = sources.BuyMeACoffeeUrl != null;
         var assembly = typeof(MainWindow).Assembly;
         var version = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0]
             ?? assembly.GetName().Version?.ToString();
@@ -34,15 +39,8 @@ public partial class MainWindow
         CreditsText.Text = ReadInfoResource("Viewer.Credits");
         LicenseText.Text = ReadInfoResource("Viewer.License");
         ThirdPartyText.Text = ReadInfoResource("Viewer.ThirdPartyNotices");
-        (string License, string ThirdParty) labels = _text switch
-        {
-            Emignatik.NxFileViewer.Localization.Keys.LocalizationKeys_DE => ("Programmlizenz", "Hinweise zu Drittkomponenten"),
-            Emignatik.NxFileViewer.Localization.Keys.LocalizationKeys_FR => ("Licence du programme", "Mentions relatives aux composants tiers"),
-            Emignatik.NxFileViewer.Localization.Keys.LocalizationKeys_ES => ("Licencia del programa", "Avisos de componentes de terceros"),
-            _ => ("Program license", "Third-party notices")
-        };
-        SetDisclosureToggle(LicenseToggle, labels.License);
-        SetDisclosureToggle(ThirdPartyToggle, labels.ThirdParty);
+        SetDisclosureToggle(LicenseToggle, _text.Info_License);
+        SetDisclosureToggle(ThirdPartyToggle, _text.Info_ThirdParty);
         ShowSupportIdentity();
         Opened += async (_, _) => await RefreshHomePollsAsync();
         InfoTab.PropertyChanged += (_, change) =>
@@ -64,7 +62,7 @@ public partial class MainWindow
         var version = Emignatik.NxFileViewer.Services.UsageStatisticsService.BuildVersion;
         if (Emignatik.NxFileViewer.Settings.SystemReportChoice.ShouldConfirmSystemReport(settings, version))
         {
-            var dialog = new UsageStatisticsConsentWindow(settings.SendAnonymousUsageStatistics) { RequestedThemeVariant = ActualThemeVariant };
+            var dialog = new UsageStatisticsConsentWindow(settings.SendAnonymousUsageStatistics, _text) { RequestedThemeVariant = ActualThemeVariant };
             await dialog.ShowDialog(this);
             settings.SendAnonymousUsageStatistics = dialog.StatisticsEnabled;
             settings.UsageStatisticsChoiceConfirmed = true; settings.UsageStatisticsChoiceVersion = version;
@@ -75,7 +73,7 @@ public partial class MainWindow
     }
     private async void OpenFeedback(object? sender, RoutedEventArgs e)
     {
-        var dialog = new FeedbackWindow(_text.CultureName.StartsWith("de", System.StringComparison.OrdinalIgnoreCase), _preferences.SharedSettings, _sessionLogPath) { RequestedThemeVariant = ActualThemeVariant };
+        var dialog = new FeedbackWindow(_text, _preferences.SharedSettings, _sessionLogPath) { RequestedThemeVariant = ActualThemeVariant };
         await dialog.ShowDialog(this);
         ShowSupportIdentity();
         _editedSharedSettings.SupportId = _preferences.SharedSettings.SupportId;
@@ -83,7 +81,7 @@ public partial class MainWindow
         try { _preferences.Save(); } catch (System.Exception ex) when (ex is IOException or System.UnauthorizedAccessException) { SettingsStatus.Text = ex.Message; }
     }
     internal PollsWindow CreatePollsWindow() =>
-        new(_text.CultureName.StartsWith("de", System.StringComparison.OrdinalIgnoreCase), _preferences.SharedSettings.PollEndpoint)
+        new(_text, _preferences.SharedSettings.PollEndpoint)
         {
             RequestedThemeVariant = ActualThemeVariant
         };
@@ -111,7 +109,7 @@ public partial class MainWindow
         _homePollCancellation = cancellation;
         try
         {
-            var language = _text.CultureName.StartsWith("de", System.StringComparison.OrdinalIgnoreCase) ? "de" : "en";
+            var language = _text.CultureName;
             var polls = await CommunityPollService.LoadAsync(endpoint, cancellation.Token, language: language);
             if (!_closed && !cancellation.IsCancellationRequested)
                 ShowHomePollCount(polls.Count(poll => poll.ShowInApp && poll.AwaitingResponse));
@@ -130,9 +128,7 @@ public partial class MainWindow
     private void ShowHomePollCount(int count)
     {
         HomePollNotice.IsVisible = HomePollButton.IsVisible = count > 0;
-        HomePollNotice.Text = _text.CultureName.StartsWith("de", System.StringComparison.OrdinalIgnoreCase)
-            ? (count == 1 ? "Eine offene Umfrage" : $"{count} offene Umfragen")
-            : (count == 1 ? "One open poll" : $"{count} open polls");
+        HomePollNotice.Text = count == 1 ? _text.Info_OnePoll : string.Format(_text.Info_OpenPolls, count);
     }
     private void OpenInfoLink(object? sender, RoutedEventArgs e)
     {
@@ -151,13 +147,13 @@ public partial class MainWindow
         ShowSupportIdentity();
         if (Emignatik.NxFileViewer.Services.SupportIdentityClient.Endpoint(settings.ReportEndpoint) == null)
         {
-            SupportIdentityStatus.Text = _text.CultureName.StartsWith("de") ? "Für die Support-ID ist kein gültiger Meldedienst eingerichtet." : "No valid reporting service is configured for the Support ID.";
+            SupportIdentityStatus.Text = _text.Info_SupportUnavailable;
             return;
         }
         using var cancellation = new System.Threading.CancellationTokenSource();
         _supportIdentityCancellation = cancellation;
         RefreshSupportButton.IsEnabled = false;
-        SupportIdentityStatus.Text = _text.CultureName.StartsWith("de") ? "Support-ID wird geprüft …" : "Checking support ID …";
+        SupportIdentityStatus.Text = _text.Info_SupportChecking;
         try
         {
             await SupportIdentityState.RefreshAsync(settings, cancellation.Token);
@@ -165,17 +161,14 @@ public partial class MainWindow
             ShowSupportIdentity();
             _editedSharedSettings.SupportId = settings.SupportId;
             _editedSharedSettings.SupportIdEndpoint = settings.SupportIdEndpoint;
-            SupportIdentityStatus.Text = _text.CultureName.StartsWith("de") ? "Öffentlich in deinen Meldungen sichtbar." : "Publicly visible in your reports.";
+            SupportIdentityStatus.Text = _text.Info_SupportPublic;
             _preferences.Save();
         }
         catch (System.Exception ex) when (ex is IOException or System.UnauthorizedAccessException or System.Net.Http.HttpRequestException or System.OperationCanceledException or System.Text.Json.JsonException)
         {
-            if (!_closed) SupportIdentityStatus.Text = _text.CultureName.StartsWith("de")
-                ? "Support-ID konnte nicht geprüft werden. Eine angezeigte ID stammt aus dem letzten Abruf."
-                : "Could not verify support ID. Any displayed ID is from the last successful request.";
             if (!_closed)
             {
-                SupportIdentityStatus.Text += " " + ex.GetBaseException().Message;
+                SupportIdentityStatus.Text = _text.Info_SupportFailed;
                 LogSession("WARN", "Support identity: " + ex.GetBaseException().Message);
             }
         }
@@ -184,7 +177,7 @@ public partial class MainWindow
     private async void CopySupportIdentity(object? sender, RoutedEventArgs e)
     { if (Clipboard != null && SupportIdentityText.Text is { Length: > 0 } id) await Clipboard.SetTextAsync(id); }
     private void SearchSupportIdentity(object? sender, RoutedEventArgs e)
-    { if (SupportIdentityText.Text is { Length: > 0 } id) Process.Start(new ProcessStartInfo("https://github.com/sandmaennchen5/fork_NxFileViewer/issues?q=" + System.Uri.EscapeDataString("is:issue \"" + id + "\"")) { UseShellExecute = true }); }
+    { if (SupportIdentityText.Text is { Length: > 0 } id) Process.Start(new ProcessStartInfo(ExternalSources.Current.ProjectGitHubUrl + "/issues?q=" + System.Uri.EscapeDataString("is:issue \"" + id + "\"")) { UseShellExecute = true }); }
     private static string ReadInfoResource(string name)
     {
         using var stream = typeof(MainWindow).Assembly.GetManifestResourceStream(name)

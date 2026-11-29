@@ -164,6 +164,8 @@ public sealed class NandPluginManager(IAppSettings settings, string? rootDirecto
     public async Task UpdateAsync(IProgressReporter progress, CancellationToken token)
     {
         EnsureEnabled();
+        var package = ExternalSources.PluginPackage("Nand")
+            ?? throw new PlatformNotSupportedException("No compatible NxNandManager installer for this platform.");
         if (!UsesManagedInstallation) throw new InvalidOperationException(LocalizationManager.Instance.Current.Keys.Nand_CustomUpdate);
         progress.SetMode(true);
         progress.SetText(LocalizationManager.Instance.Current.Keys.Nand_Updating);
@@ -173,7 +175,8 @@ public sealed class NandPluginManager(IAppSettings settings, string? rootDirecto
         var root = release.RootElement;
         if (root.GetProperty("draft").GetBoolean() || root.GetProperty("prerelease").GetBoolean()) throw new InvalidDataException("NAND release is not stable.");
         var tag = root.GetProperty("tag_name").GetString()!;
-        var assets = root.GetProperty("assets").EnumerateArray().Where(a => a.GetProperty("name").GetString() == $"NxNandManager.{tag}.zip").ToArray();
+        var expectedName = package.Asset.Replace("{tag}", tag, StringComparison.Ordinal);
+        var assets = root.GetProperty("assets").EnumerateArray().Where(a => a.GetProperty("name").GetString() == expectedName).ToArray();
         if (assets.Length != 1) throw new InvalidDataException("No supported NxNandManager Windows package.");
         var asset = assets[0];
         var digest = asset.GetProperty("digest").GetString();

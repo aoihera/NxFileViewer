@@ -17,7 +17,12 @@ public partial class MainWindow
         public bool IsDetail => !IsFileHeader;
         public string Text => IsFileHeader ? $"{Message}{Environment.NewLine}{HeaderDetails}" : $"{Time:HH:mm:ss}  [{Level}]  {Message}";
         public string HeaderDetails => $"{Time:HH:mm:ss}  {FilePath}";
-        public IBrush Background => Level switch { "ERROR" or "CRITICAL" => new SolidColorBrush(Color.Parse("#40252A")), "WARN" => new SolidColorBrush(Color.Parse("#40321C")), _ => Brushes.Transparent };
+        public IBrush Background => Level switch
+        {
+            "ERROR" or "CRITICAL" => new SolidColorBrush(Color.Parse("#28E45A60")),
+            "WARN" => new SolidColorBrush(Color.Parse("#28D69121")),
+            _ => Brushes.Transparent
+        };
         public IBrush Brush => Level switch { "ERROR" or "CRITICAL" => Brushes.Salmon, "WARN" => Brushes.Orange, _ => Brushes.LightSkyBlue };
     }
     private readonly string _sessionLogPath = Path.Combine(ViewerDataDirectory.Root, "Logs", "NxFileViewer-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N")[..8] + ".log");

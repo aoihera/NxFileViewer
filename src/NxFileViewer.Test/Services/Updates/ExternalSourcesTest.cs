@@ -10,6 +10,31 @@ public sealed class ExternalSourcesTest
 {
     private static ExternalSourceConfiguration Read(ExternalSourceConfiguration config) => ExternalSources.Read(JsonSerializer.SerializeToUtf8Bytes(config));
 
+    [Theory]
+    [InlineData("Nsz", "linux-arm64", "nsz-cli-linux-arm64")]
+    [InlineData("Nand", "win-x86", "NxNandManager.{tag}.zip")]
+    [InlineData("Rust", "linux-x64", "nscb_rust-linux-amd64")]
+    [InlineData("Desktop", "win-arm64", "nscb-desktop-windows-amd64.exe")]
+    [InlineData("Kronos", "win-x64", "python-{version}-embed-amd64.zip")]
+    [InlineData("Kronos", "linux-x64", null)]
+    [InlineData("Rust", "osx-arm64", null)]
+    public void SelectsAnExactPluginRuntime(string plugin, string runtime, string? expected) =>
+        Assert.Equal(expected, ExternalSources.PluginPackage(plugin, runtime)?.Asset);
+
+    [Theory]
+    [InlineData("Nsz", "win-x64", "../nsz.exe")]
+    [InlineData("Nsz", "linux-amd64", "nsz")]
+    [InlineData("Nand", "linux-x64", "NxNandManager.zip")]
+    [InlineData("Desktop", "win-x64", "nscb-{tag}.exe")]
+    public void RejectsInvalidPluginMappings(string plugin, string runtime, string asset)
+    {
+        var config = ExternalSources.Current with
+        {
+            PluginPlatforms = new() { [plugin] = new() { [runtime] = new(asset) } }
+        };
+        Assert.Throws<InvalidDataException>(() => Read(config));
+    }
+
     [Fact]
     public void EmbeddedConfigurationKeepsExistingDefaults()
     {

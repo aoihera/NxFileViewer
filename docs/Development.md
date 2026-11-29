@@ -16,6 +16,16 @@ dotnet restore NxFileViewer.sln
 dotnet build NxFileViewer.sln -c Release --no-restore
 ```
 
+## Add an application language
+
+Copy an existing `LocalizationKeys_XX.cs` file in
+`src/NxFileViewer/Shared/Localization/Keys`. Give the new public class a unique
+`LocalizationKeys_XX` name and set `CultureName` to its culture code, such as
+`it-IT`. Set `DisplayName` to the native language name and translate the
+`ILocalizationKeys` properties. Use `IsFallback = true` for the default
+translation for that language when the system uses another regional variant.
+After rebuilding, the language appears automatically in the Viewer settings.
+
 ## Tests
 
 The test projects provide xUnit executable runners. From `src`, build to a shared

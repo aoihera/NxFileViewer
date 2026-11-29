@@ -3,7 +3,6 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Net.Http;
-using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading;
@@ -23,8 +22,6 @@ public sealed class NszPluginManager(IAppSettings settings, ILogger<NszPluginMan
     {
         if (!settings.NszPluginActive) throw new InvalidOperationException(LocalizationManager.Instance.Current.Keys.Features_PluginsDisabled);
     }
-    internal static bool SupportsLinuxPackages => OperatingSystem.IsLinux() &&
-        RuntimeInformation.OSArchitecture is Architecture.X64 or Architecture.Arm64;
     private static readonly HttpClient Client = CreateClient();
     private readonly System.Collections.Generic.Dictionary<string, (long Length, long Modified)> _checkedExecutables = new(StringComparer.OrdinalIgnoreCase);
     private static HttpClient CreateClient()
@@ -193,6 +190,8 @@ public sealed class NszPluginManager(IAppSettings settings, ILogger<NszPluginMan
     public async Task UpdateAsync(IProgressReporter progress, CancellationToken token, bool automatic = false)
     {
         EnsureEnabled();
+        var package = ExternalSources.PluginPackage("Nsz")
+            ?? throw new PlatformNotSupportedException("No compatible NSZ CLI installer for this platform.");
         progress.SetMode(true);
         progress.SetText(LocalizationManager.Instance.Current.Keys.Nsz_Updating);
         var client = httpClient ?? Client;
@@ -202,10 +201,7 @@ public sealed class NszPluginManager(IAppSettings settings, ILogger<NszPluginMan
         if (root.GetProperty("draft").GetBoolean() || root.GetProperty("prerelease").GetBoolean())
             throw new InvalidDataException("NSZ release is not stable.");
         var tag = root.GetProperty("tag_name").GetString()!;
-        var arch = RuntimeInformation.OSArchitecture == Architecture.Arm64 ? "arm64" : "x64";
-        if (!(OperatingSystem.IsWindows() && Environment.Is64BitOperatingSystem) && !SupportsLinuxPackages)
-            throw new PlatformNotSupportedException("No compatible NSZ CLI installer for this platform.");
-        var expectedName = OperatingSystem.IsLinux() ? $"nsz-cli-linux-{arch}" : $"nsz-cli-windows-{arch}.exe";
+        var expectedName = package.Asset;
         var asset = root.GetProperty("assets").EnumerateArray().FirstOrDefault(a => a.GetProperty("name").GetString() == expectedName);
         if (asset.ValueKind == JsonValueKind.Undefined) throw new InvalidDataException("No compatible NSZ CLI asset.");
         var digest = asset.GetProperty("digest").GetString();
@@ -235,14 +231,14 @@ public sealed class NszPluginManager(IAppSettings settings, ILogger<NszPluginMan
         try
         {
             await DownloadVerifiedAsync(client, asset, executable, token).ConfigureAwait(false);
-            if (OperatingSystem.IsLinux()) File.SetUnixFileMode(executable, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(executable, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             var sourceName = expectedName;
             var sourceDigest = digest;
             try { (compatibilityCheck ?? CheckManagedCompatibility)(executable, token); }
-            catch (NszRuntimeStartupException) when (OperatingSystem.IsWindows() && arch == "x64")
+            catch (NszRuntimeStartupException) when (OperatingSystem.IsWindows() && package.FallbackAsset != null)
             {
                 // The official GUI build also supports CLI arguments; do not launch it without --help.
-                var guiName = "nsz-gui-windows-x64.zip";
+                var guiName = package.FallbackAsset!;
                 var guiAsset = root.GetProperty("assets").EnumerateArray().FirstOrDefault(a => a.GetProperty("name").GetString() == guiName);
                 if (guiAsset.ValueKind == JsonValueKind.Undefined) throw;
                 logger.LogWarning("Standalone NSZ CLI Python runtime failed; checking the official GUI package in CLI mode.");

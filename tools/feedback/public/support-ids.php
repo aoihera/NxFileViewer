@@ -39,9 +39,18 @@ try {
         // The admin router already validates the CSRF token for every POST.
         $action = $_POST['action'] ?? null;
         $id = $_POST['support_id'] ?? null;
-        if (!in_array($action, ['mark-test-id', 'unmark-test-id'], true) ||
+        if (!in_array($action, ['mark-test-id', 'unmark-test-id', 'delete-support-id'], true) ||
             !is_string($id) || !preg_match('/\ANX-(?:[A-F0-9]{4}-){4}[A-F0-9]{4}\z/', $id)) throw new InvalidArgumentException();
-        supportSetTestId($db, $adminId, $id, $action === 'mark-test-id');
+        if ($action === 'delete-support-id') {
+            adminRequirePermission('manage_reports');
+            if (($_POST['confirm_delete'] ?? '') !== 'yes')
+                throw new DomainException('Bitte das Löschen der Support-ID bestätigen.');
+            if (!supportDeleteId($db, $id))
+                throw new DomainException('Die Support-ID fehlt oder ist mit einer Meldung oder einem Issue verknüpft.');
+            $query['page'] = 1;
+        } else {
+            supportSetTestId($db, $adminId, $id, $action === 'mark-test-id');
+        }
         header('Location: /admin/support/ids?' . http_build_query($query), true, 303);
         exit;
     }
@@ -50,8 +59,9 @@ try {
     $result = supportIdOverviewRows($db, $search, $filter, $days, $page, $now, $adminId, $onlyTests);
     $cutoff = $now - $days * 86400;
 } catch (Throwable $e) {
-    http_response_code($e instanceof InvalidArgumentException ? 400 : 503);
-    $error = $e instanceof InvalidArgumentException ? webT('Ungültige Suche oder Filterauswahl.') : webT('Die Support-ID-Übersicht ist derzeit nicht verfügbar.');
+    http_response_code($e instanceof InvalidArgumentException || $e instanceof DomainException ? 400 : 503);
+    $error = $e instanceof DomainException ? $e->getMessage() :
+        ($e instanceof InvalidArgumentException ? 'Ungültige Suche oder Filterauswahl.' : 'Die Support-ID-Übersicht ist derzeit nicht verfügbar.');
 }
 ?>
 <!doctype html><html lang="<?=webLanguage()?>"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -89,7 +99,16 @@ try {
 <form method="post" action="/admin/support/ids?<?=supportIdEscape(http_build_query($query))?>">
 <?=adminCsrf()?><input type="hidden" name="support_id" value="<?=supportIdEscape($row['support_id'])?>">
 <button name="action" value="<?=$row['is_test']?'unmark-test-id':'mark-test-id'?>"><?= $row['is_test'] ? webT('Testmarkierung entfernen') : webT('Als meine Test-ID markieren') ?></button>
-</form></td></tr>
+</form>
+<?php if (adminCan('manage_reports') && (int)$row['issue_count'] === 0): ?>
+<details><summary><?=webT('Support-ID löschen')?></summary>
+<form method="post" action="/admin/support/ids?<?=supportIdEscape(http_build_query($query))?>">
+<?=adminCsrf()?><input type="hidden" name="support_id" value="<?=supportIdEscape($row['support_id'])?>">
+<label><input type="checkbox" name="confirm_delete" value="yes" required> <?=webT('Support-ID und ihre Statistikdaten löschen')?></label>
+<button name="action" value="delete-support-id"><?=webT('Support-ID löschen')?></button>
+</form></details>
+<?php endif ?>
+</td></tr>
 <?php endforeach ?></tbody></table></div>
 <?php if (!$result['rows']): ?><p><?=webT('Keine passenden Support-IDs.')?></p><?php endif ?>
 <p><?php if ($page>1): ?><a href="?<?= supportIdEscape(http_build_query(array_replace($query,['page'=>$page-1]))) ?><?=webT('">Vorherige Seite')?></a><?php endif ?>

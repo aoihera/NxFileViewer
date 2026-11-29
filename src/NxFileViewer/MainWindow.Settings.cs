@@ -5,6 +5,7 @@ using System.Text.Json;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Styling;
+using Emignatik.NxFileViewer.Localization.Keys;
 
 namespace NxFileViewer.Avalonia;
 
@@ -27,7 +28,12 @@ public partial class MainWindow
     private void LoadPreferenceControls(ViewerPreferences preferences)
     {
         _editedSharedSettings = JsonSerializer.Deserialize<Emignatik.NxFileViewer.Settings.AppSettings>(JsonSerializer.Serialize(preferences.SharedSettings))!;
-        SelectChoice(LanguageChoice, preferences.Language);
+        _text = LocalizationCatalog.Resolve(preferences.Language);
+        LanguageChoice.Items.Clear();
+        LanguageChoice.Items.Add(new ComboBoxItem { Content = _text.LanguageAuto, Tag = "" });
+        foreach (var language in LocalizationCatalog.All)
+            LanguageChoice.Items.Add(new ComboBoxItem { Content = language.DisplayName, Tag = language.CultureName });
+        SelectChoice(LanguageChoice, string.IsNullOrEmpty(preferences.Language) ? "" : _text.CultureName);
         SelectChoice(ThemeChoice, preferences.Theme);
         InitializeTitleDbChoice(preferences);
         _keysPath = ResolveKeyFile(preferences.ProdKeysPath, "prod.keys");
@@ -96,7 +102,6 @@ public partial class MainWindow
         NandDirectSetting.IsChecked = preferences.NandDirectStart;
         RustDirectSetting.IsChecked = preferences.RustDirectStart;
         KronosDirectSetting.IsChecked = preferences.KronosDirectStart;
-        _text = GetText(preferences.Language);
         if (_batchMemoryDiagnostics != null) RefreshBatchDiagnostics("diagnostics-setting-changed");
         Emignatik.NxFileViewer.Localization.LocalizationManager.Instance.Keys = _text;
         DataContext = _text;

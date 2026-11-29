@@ -1,3 +1,4 @@
+using Emignatik.NxFileViewer.Localization.Keys;
 using System;
 using System.Diagnostics;
 using System.ComponentModel;
@@ -15,12 +16,12 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Emignatik.NxFileViewer.Settings;
 using Emignatik.NxFileViewer.Logging;
+using Emignatik.NxFileViewer.Services;
 
 namespace NxFileViewer.Avalonia;
 
 public partial class FeedbackWindow : Window
 {
-    internal const string Repository = "https://github.com/sandmaennchen5/fork_NxFileViewer";
     private static readonly HttpClient Client = new(new HttpClientHandler { AllowAutoRedirect = false })
     {
         Timeout = TimeSpan.FromSeconds(60)
@@ -28,7 +29,7 @@ public partial class FeedbackWindow : Window
 
     private readonly CancellationTokenSource _lifetime = new();
     private readonly Uri? _endpoint;
-    private readonly bool _german;
+    private readonly ILocalizationKeys _text;
     private Uri? _issue;
     private bool _submitted;
     private bool _sending;
@@ -38,47 +39,40 @@ public partial class FeedbackWindow : Window
     private DateTime _signInExpires;
     private readonly LogAnonymizer _logAnonymizer = new();
 
-    public FeedbackWindow() : this(true, new AppSettings { ReportEndpoint = "" }, "") { }
+    public FeedbackWindow() : this(LocalizationCatalog.Resolve(""), new AppSettings { ReportEndpoint = "" }, "") { }
     private readonly AppSettings _settings;
     private readonly string _sessionLogPath;
-    public FeedbackWindow(bool german, AppSettings settings, string sessionLogPath)
+    public FeedbackWindow(ILocalizationKeys text, AppSettings settings, string sessionLogPath)
     {
         _settings = settings; _sessionLogPath = sessionLogPath;
+        _text = text;
         InitializeComponent();
         WpfTheme.Apply(this);
-        SupportIdText.Text = "Support-ID: " + SupportIdentityState.Cached(settings);
-        _german = german;
-        Title = Text("Fehler / Funktionswunsch melden", "Report a bug / request a feature");
-        Notice.Text = Text(
-            "Hier kannst du Fehler und Funktionswünsche melden. Der Bericht wird öffentlich auf GitHub veröffentlicht. Entferne persönliche Angaben aus dem Text.",
-            "Use this form for bugs and feature requests. The report will be public on GitHub. Remove personal information from the text.");
-        GitHubStatus.Text = Text("GitHub: Bitte zuerst anmelden. Dabei wird noch keine Meldung gesendet.",
-            "GitHub: Sign in first. This does not send a report.");
-        DisplayNameLabel.Content = Text("Anzeigename ohne GitHub (optional)", "Display name without GitHub (optional)");
-        DisplayNameHint.Text = Text("Wird öffentlich im Issue angezeigt. Buchstaben, Zahlen, Leerzeichen, Punkt, _ und - sind erlaubt.",
-            "Shown publicly in the issue. Letters, numbers, spaces, dots, _ and - are allowed.");
+        SupportIdText.Text = _text.Info_SupportId + ": " + SupportIdentityState.Cached(settings);
+        Title = _text.Feedback_Title;
+        Notice.Text = _text.Feedback_Notice;
+        GitHubStatus.Text = _text.Feedback_SignInNotice;
+        DisplayNameLabel.Content = _text.Feedback_DisplayName;
+        DisplayNameHint.Text = _text.Feedback_DisplayNameHint;
         DisplayName.Text = _settings.ReportDisplayName;
-        TitleLabel.Content = Text("Titel", "Title");
-        DescriptionLabel.Content = Text("Beschreibung (Fehler oder Funktionswunsch)", "Description (bug or feature request)");
-        SignInGitHub.Content = Text("Mit GitHub anmelden", "Sign in with GitHub");
-        WithGitHub.Content = Text("Auf GitHub melden (mit Anmeldung)", "Report on GitHub (signed in)");
-        GitHubAccountDescription.Text = Text("Melden mit deinem GitHub-Account", "Report with your GitHub account");
+        TitleLabel.Content = _text.Feedback_Subject;
+        DescriptionLabel.Content = _text.Feedback_Description;
+        SignInGitHub.Content = _text.Feedback_SignIn;
+        WithGitHub.Content = _text.Feedback_SendSignedIn;
+        GitHubAccountDescription.Text = _text.Feedback_AccountDescription;
         WithGitHub.IsEnabled = false;
-        WithoutGitHub.Content = Text("Auf GitHub melden (ohne Anmeldung)", "Report on GitHub (without signing in)");
-        IncludeLog.Content = Text("Bereinigten Log-Auszug öffentlich im GitHub-Issue teilen", "Share a sanitized log excerpt in the public GitHub issue");
-        PrivateLog.Content = Text("Original-Sitzungslog privat an den Betreiber senden", "Send the original session log privately to the maintainer");
-        PrivateLogHint.Text = Text(
-            "Unveränderte Datei, maximal 5 MiB. Kann persönliche Pfade und Namen enthalten. Download nur im geschützten Adminbereich. Beide Optionen sind unabhängig wählbar.",
-            "Unmodified file, up to 5 MiB. May contain personal paths and names. Download requires admin sign-in. Both options can be selected independently.");
-        LogPreviewLabel.Content = Text("Bereinigter Log-Auszug (bitte prüfen, vor dem Senden bearbeitbar)",
-            "Sanitized log excerpt (please review, editable before sending)");
+        WithoutGitHub.Content = _text.Feedback_SendAnonymous;
+        IncludeLog.Content = _text.Feedback_IncludeLog;
+        PrivateLog.Content = _text.Feedback_PrivateLog;
+        PrivateLogHint.Text = _text.Feedback_PrivateLogHint;
+        LogPreviewLabel.Content = _text.Feedback_LogPreview;
         var endpoint = _settings.ReportEndpoint;
         if (Uri.TryCreate(endpoint, UriKind.Absolute, out var url) &&
             url.Scheme == Uri.UriSchemeHttps && url.UserInfo.Length == 0 &&
             url.Query.Length == 0 && url.Fragment.Length == 0)
             _endpoint = url;
         else if (!string.IsNullOrWhiteSpace(endpoint))
-            Status.Text = Text("Die URL des Meldedienstes ist ungültig.", "The reporting service URL is invalid.");
+            Status.Text = _text.Feedback_InvalidServiceUrl;
 
         if (_endpoint is null)
         {
@@ -87,7 +81,7 @@ public partial class FeedbackWindow : Window
             WithoutGitHub.IsEnabled = false;
             PrivateLog.IsEnabled = false;
             if (string.IsNullOrEmpty(Status.Text))
-                Status.Text = Text("Zum Senden aus der App muss der Meldedienst eingerichtet sein.", "The reporting service must be configured to submit reports from the app.");
+                Status.Text = _text.Feedback_ServiceRequired;
         }
         Closed += (_, _) => _lifetime.Cancel();
         Opened += async (_, _) =>
@@ -97,18 +91,16 @@ public partial class FeedbackWindow : Window
             try
             {
                 await SupportIdentityState.RefreshAsync(_settings, _lifetime.Token);
-                if (!_lifetime.IsCancellationRequested) SupportIdText.Text = "Support-ID: " + SupportIdentityState.Cached(_settings);
+                if (!_lifetime.IsCancellationRequested) SupportIdText.Text = _text.Info_SupportId + ": " + SupportIdentityState.Cached(_settings);
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or HttpRequestException or OperationCanceledException or JsonException)
             {
                 if (!_lifetime.IsCancellationRequested)
-                    SupportIdText.Text = "Support-ID: " + SupportIdentityState.Cached(_settings) + "\n" +
-                        Text("Abruf fehlgeschlagen: ", "Could not load ID: ") + error.GetBaseException().Message;
+                    SupportIdText.Text = _text.Info_SupportId + ": " + SupportIdentityState.Cached(_settings) + "\n" +
+                        _text.Feedback_IdLoadFailed + error.GetBaseException().Message;
             }
         };
     }
-
-    private string Text(string german, string english) => _german ? german : english;
 
     internal static void OpenBrowser(string url) =>
         Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
@@ -135,7 +127,7 @@ public partial class FeedbackWindow : Window
                 url.GetLeftPart(UriPartial.Path) != "https://github.com/login/oauth/authorize" || url.UserInfo.Length != 0)
                 throw new JsonException();
             OpenBrowser(url.AbsoluteUri);
-            GitHubStatus.Text = Text("GitHub: Anmeldung im Browser bestätigen …", "GitHub: Confirm sign-in in your browser …");
+            GitHubStatus.Text = _text.Feedback_ConfirmInBrowser;
             while (true)
             {
                 await Task.Delay(TimeSpan.FromSeconds(3), deadline.Token);
@@ -147,40 +139,33 @@ public partial class FeedbackWindow : Window
                 // Older service versions confirm authorization without returning a login name.
                 var login = status.RootElement.TryGetProperty("login", out var loginValue) && loginValue.ValueKind == JsonValueKind.String
                     ? loginValue.GetString() : null;
-                GitHubUser.Text = !string.IsNullOrWhiteSpace(login) ? "GitHub User: " + login
-                    : Text("GitHub User: angemeldet (Name nicht verfügbar)", "GitHub User: signed in (name unavailable)");
+                GitHubUser.Text = !string.IsNullOrWhiteSpace(login) ? string.Format(_text.Feedback_AccountName, login)
+                    : _text.Feedback_AccountNameUnavailable;
                 if (string.IsNullOrWhiteSpace(login))
-                    Status.Text = Text("Die Anmeldung ist bestätigt. Für die Anzeige des Benutzernamens bitte den Meldedienst aktualisieren.",
-                        "Sign-in is confirmed. Update the reporting service to display the account name.");
+                    Status.Text = _text.Feedback_UpdateAccountService;
                 _signInTicket = ticket;
                 _signInExpires = DateTime.UtcNow.AddMinutes(9);
-                GitHubStatus.Text = Text("GitHub: Anmeldung erfolgreich. Du kannst die Meldung jetzt senden.",
-                    "GitHub: Sign-in successful. You can now send the report.");
+                GitHubStatus.Text = _text.Feedback_SignInSucceeded;
                 break;
             }
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested || _signInCanceledByUser) { }
         catch (HttpRequestException error) when (error.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed)
         {
-            GitHubStatus.Text = Text("GitHub: Der Meldedienst unterstützt diese Anmeldung noch nicht.",
-                "GitHub: The reporting service does not support this sign-in yet.");
-            Status.Text = Text("Bitte die aktuelle tools/feedback/public/report.php auf dem Server bereitstellen. Es wurde keine Meldung gesendet.",
-                "Deploy the current tools/feedback/public/report.php to the server. No report was sent.");
+            GitHubStatus.Text = _text.Feedback_SignInUnsupported;
+            Status.Text = _text.Feedback_DeployService;
         }
         catch (HttpRequestException error) when (error.StatusCode == HttpStatusCode.TooManyRequests)
         {
-            GitHubStatus.Text = Text("GitHub: Zu viele Anmeldeversuche. Bitte später erneut versuchen.",
-                "GitHub: Too many sign-in attempts. Please try again later.");
-            Status.Text = Text("Es wurde keine Meldung gesendet.", "No report was sent.");
+            GitHubStatus.Text = _text.Feedback_SignInRateLimited;
+            Status.Text = _text.Feedback_NotSent;
         }
 
         catch (Exception error) when (error is HttpRequestException or IOException or OperationCanceledException or JsonException or
                                       InvalidOperationException or System.Collections.Generic.KeyNotFoundException or Win32Exception)
         {
-            GitHubStatus.Text = Text("GitHub: Anmeldung fehlgeschlagen oder abgelaufen. Bitte erneut anmelden.",
-                "GitHub: Sign-in failed or expired. Please sign in again.");
-            Status.Text = Text("Es wurde keine Meldung gesendet. Prüfe die Verbindung und bestätige die Anmeldung im Browser.",
-                "No report was sent. Check your connection and confirm sign-in in your browser.");
+            GitHubStatus.Text = _text.Feedback_SignInFailed;
+            Status.Text = _text.Feedback_CheckSignIn;
         }
         finally
         {
@@ -236,7 +221,7 @@ public partial class FeedbackWindow : Window
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             IncludeLog.IsChecked = false;
-            Status.Text = Text("Das aktuelle Sitzungslog konnte nicht gelesen werden.", "The current session log could not be read.");
+            Status.Text = _text.Feedback_ReadSessionLogFailed;
         }
     }
 
@@ -248,14 +233,14 @@ public partial class FeedbackWindow : Window
             _signInTicket = null;
             GitHubUser.Text = "";
             WithGitHub.IsEnabled = false;
-            GitHubStatus.Text = Text("GitHub: Bitte zuerst anmelden.", "GitHub: Please sign in first.");
+            GitHubStatus.Text = _text.Feedback_SignInFirst;
             return;
         }
         var title = (IssueTitle.Text ?? "").Trim();
         var description = (Description.Text ?? "").Trim();
         if (title.Length == 0 || description.Length == 0)
         {
-            Status.Text = Text("Bitte fülle beide Felder aus.", "Fill in both fields.");
+            Status.Text = _text.Feedback_FieldsRequired;
             return;
         }
 
@@ -263,8 +248,7 @@ public partial class FeedbackWindow : Window
         if (displayName.Length > 0 && !System.Text.RegularExpressions.Regex.IsMatch(
                 displayName, @"\A[\p{L}\p{N} ._-]{1,40}\z"))
         {
-            Status.Text = Text("Bitte verwende für den Anzeigenamen nur die angegebenen Zeichen.",
-                "Use only the listed characters for the display name.");
+            Status.Text = _text.Feedback_InvalidDisplayName;
             return;
         }
         if (mode == "anonymous") _settings.ReportDisplayName = displayName;
@@ -273,7 +257,7 @@ public partial class FeedbackWindow : Window
         try { participant = Emignatik.NxFileViewer.Services.SupportIdentityClient.Participant(); }
         catch (IOException)
         {
-            Status.Text = Text("Die Systemkennung konnte nicht ermittelt werden.", "Could not determine the system identity.");
+            Status.Text = _text.Feedback_SystemIdUnavailable;
             return;
         }
 
@@ -283,14 +267,13 @@ public partial class FeedbackWindow : Window
         if (IncludeLog.IsChecked == true && log.Length > 0)
         {
             var codeBlock = log.ReplaceLineEndings("\n").Replace("\n", "\n    ");
-            body += $"\n\n### {Text("Sitzungslog (Auszug)", "Session log (excerpt)")}\n\n    {codeBlock}";
+            body += $"\n\n### {_text.Feedback_LogExcerpt}\n\n    {codeBlock}";
         }
 
         var submission = JsonSerializer.SerializeToUtf8Bytes(new { mode, title, body, displayName, participant });
         if (submission.Length > 32768 || Encoding.UTF8.GetByteCount(body) > 24000)
         {
-            Status.Text = Text("Die Meldung ist zu lang. Kürze die Beschreibung oder den Log-Auszug.",
-                "The report is too long. Shorten the description or the log excerpt.");
+            Status.Text = _text.Feedback_ReportTooLong;
             return;
         }
         var includePrivateLog = PrivateLog.IsChecked == true;
@@ -304,21 +287,19 @@ public partial class FeedbackWindow : Window
         string? savedReceipt = null;
         try
         {
-            Status.Text = Text("Meldung wird vorbereitet …", "Preparing report …");
+            Status.Text = _text.Feedback_Preparing;
             PrivateLogPayload? privateLog = null;
             if (includePrivateLog)
             {
                 try { privateLog = await Task.Run(ReadPrivateSessionLog, cancellation); }
                 catch (InvalidDataException)
                 {
-                    Status.Text = Text("Das Original-Sitzungslog überschreitet die maximale Größe von 5 MiB.",
-                        "The original session log exceeds the maximum size of 5 MiB.");
+                    Status.Text = _text.Feedback_OriginalLogTooLarge;
                     return;
                 }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException)
                 {
-                    Status.Text = Text("Das Original-Sitzungslog konnte nicht gelesen werden. Die Meldung wurde nicht gesendet.",
-                        "The original session log could not be read. The report was not sent.");
+                    Status.Text = _text.Feedback_OriginalLogUnreadable;
                     return;
                 }
             }
@@ -331,10 +312,10 @@ public partial class FeedbackWindow : Window
             var payload = new { mode, title, body, displayName, participant, privateLog, submissionId = _submissionId, signinTicket = mode == "github" ? _signInTicket : null };
             if (JsonSerializer.SerializeToUtf8Bytes(payload).Length > 8 * 1024 * 1024)
             {
-                Status.Text = Text("Die Meldung mit Original-Log ist zu groß.", "The report with the original log is too large.");
+                Status.Text = _text.Feedback_ReportWithLogTooLarge;
                 return;
             }
-            Status.Text = Text("Meldung wird gesendet …", "Sending report …");
+            Status.Text = _text.Feedback_Sending;
             using var response = await PostAsync(payload, cancellation);
             var result = response.RootElement;
             if (result.TryGetProperty("receipt", out var receiptValue)) savedReceipt = receiptValue.GetString();
@@ -342,15 +323,13 @@ public partial class FeedbackWindow : Window
                 (result.TryGetProperty("privateLogStored", out var stored) && stored.ValueKind == JsonValueKind.True);
             if (mode == "github" && !privateLogConfirmed)
             {
-                Status.Text = Text("Der Webdienst bestätigt keinen privaten Log-Upload. Bitte den Webdienst aktualisieren.",
-                    "The service did not confirm private log storage. Update the web service.");
+                Status.Text = _text.Feedback_PrivateLogUnsupported;
                 return;
             }
             if (ShowStoredReport(result)) return;
             ShowIssue(result);
             if (!privateLogConfirmed)
-                Status.Text += Text(" Der private Log-Upload wurde nicht bestätigt. Bitte den Webdienst aktualisieren.",
-                    " Private log storage was not confirmed. Update the web service.");
+                Status.Text += _text.Feedback_PrivateLogUnconfirmed;
 
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
@@ -358,12 +337,12 @@ public partial class FeedbackWindow : Window
         {
             _signInTicket = null;
             GitHubUser.Text = "";
-            GitHubStatus.Text = Text("GitHub: Anmeldung abgelaufen. Bitte erneut anmelden.", "GitHub: Sign-in expired. Please sign in again.");
-            Status.Text = Text("Die Meldung wurde nicht angenommen.", "The report was not accepted.");
+            GitHubStatus.Text = _text.Feedback_SignInExpired;
+            Status.Text = _text.Feedback_NotAccepted;
         }
         catch (HttpRequestException error) when (error.StatusCode == HttpStatusCode.TooManyRequests)
         {
-            Status.Text = Text("Zu viele Meldungen. Versuche es später erneut.", "Too many reports. Try again later.");
+            Status.Text = _text.Feedback_ReportRateLimited;
         }
         catch (Exception error) when (error is HttpRequestException or IOException or UnauthorizedAccessException or OperationCanceledException or JsonException or
                                       InvalidOperationException or System.Collections.Generic.KeyNotFoundException or Win32Exception)
@@ -371,13 +350,11 @@ public partial class FeedbackWindow : Window
             if (savedReceipt is not null)
             {
                 _submitted = true;
-                Status.Text = Text($"Meldung beim Betreiber gespeichert (Nr. {savedReceipt}). Die GitHub-Bestätigung konnte nicht abgeschlossen werden.",
-                    $"Report saved for the maintainer (receipt {savedReceipt}). GitHub confirmation could not be completed.");
-                GitHubStatus.Text = Text("GitHub: Bestätigung ausstehend.", "GitHub: Confirmation pending.");
+                Status.Text = string.Format(_text.Feedback_SavedConfirmationIncomplete, savedReceipt);
+                GitHubStatus.Text = _text.Feedback_ConfirmationPending;
             }
             else
-                Status.Text = Text("Die Erstellung konnte nicht bestätigt werden. Prüfe vor einem neuen Versuch die GitHub-Issues.",
-                    "Issue creation could not be confirmed. Check GitHub Issues before trying again.");
+                Status.Text = _text.Feedback_CreationUnconfirmed;
         }
         finally
         {
@@ -425,13 +402,11 @@ public partial class FeedbackWindow : Window
         if (!result.TryGetProperty("receipt", out var value)) return false;
         var receipt = value.GetString();
         _submitted = true;
-        Status.Text = Text($"Meldung beim Betreiber gespeichert (Nr. {receipt}). GitHub-Übertragung steht noch aus.",
-            $"Report saved for the maintainer (receipt {receipt}). GitHub delivery is pending.");
+        Status.Text = string.Format(_text.Feedback_SavedDeliveryPending, receipt);
         if (state.GetString() == "needs_auth")
-            Status.Text += Text(" Die GitHub-Anmeldung konnte nicht abgeschlossen werden; der Betreiber kann die Meldung trotzdem lesen.",
-                " GitHub authorization could not be completed; the maintainer can still read the report.");
+            Status.Text += _text.Feedback_AuthorizationIncomplete;
         else if (state.GetString() is "review" or "blocked")
-            Status.Text += Text(" Der Betreiber prüft die Übertragung.", " The maintainer will review delivery.");
+            Status.Text += _text.Feedback_DeliveryReview;
         return true;
     }
 
@@ -447,8 +422,8 @@ public partial class FeedbackWindow : Window
         var number = result.GetProperty("number").GetInt32();
         if (number <= 0) throw new JsonException();
         _submitted = true;
-        _issue = new Uri($"{Repository}/issues/{number}");
-        Status.Text = Text("Issue wurde erstellt.", "Issue created.");
+        _issue = new Uri($"{ExternalSources.Current.ProjectGitHubUrl}/issues/{number}");
+        Status.Text = _text.Feedback_IssueCreated;
         IssueLink.Content = $"GitHub #{number}";
         IssueLink.IsVisible = true;
     }

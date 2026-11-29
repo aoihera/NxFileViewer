@@ -19,11 +19,15 @@ internal static class CommunityPollService
         url.Scheme == "https" && url.UserInfo.Length == 0 && url.Query.Length == 0 && url.Fragment.Length == 0
             ? url : null;
 
+    // The service currently publishes poll questions and answers in German and English.
+    internal static string ServiceLanguage(string cultureName) =>
+        cultureName.Split('-')[0].Equals("de", StringComparison.OrdinalIgnoreCase) ? "de" : "en";
+
     internal static async Task<List<Poll>> LoadAsync(Uri endpoint, CancellationToken cancellation, int? poll = null, int? option = null, string? language = null, string? action = null, string? answer = null)
     {
         var participant = SupportIdentityClient.Participant();
-        language ??= Localization.LocalizationManager.Instance.Current.Keys.CultureName.StartsWith("de", StringComparison.OrdinalIgnoreCase) ? "de" : "en";
-        var api = endpoint.AbsoluteUri + "?api=1&lang=" + (language == "de" ? "de" : "en");
+        language ??= Localization.LocalizationManager.Instance.Current.Keys.CultureName;
+        var api = endpoint.AbsoluteUri + "?api=1&lang=" + ServiceLanguage(language);
         PollResponse? result;
         if (poll.HasValue)
         {
