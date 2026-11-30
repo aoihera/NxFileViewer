@@ -187,6 +187,14 @@
             <Button Content="{Binding OpenSdContents}" ToolTip.Tip="{Binding OpenSdContentsTip}" Click="OpenSdContentsClicked" Margin="0,0,8,0" />
             <Button x:Name="MtpCancelButton" Content="{Binding CancelAction}" Click="CancelMtp" IsVisible="False" Margin="0,0,8,0" />
             <Button x:Name="VerifyFileButton" IsEnabled="False" Content="{Binding MenuItem_CheckIntegrity}" Click="VerifyOpenedFile" Margin="0,0,8,0" ToolTip.Tip="F5" />
+            <Button x:Name="StandardNspButton" IsVisible="False" Content="StandardNSP" Margin="0,0,8,0">
+              <Button.Flyout>
+                <MenuFlyout>
+                  <MenuItem x:Name="CheckStandardNspMenu" Header="Check StandardNSP" Click="CheckStandardNspClicked" />
+                  <MenuItem x:Name="RebuildStandardNspMenu" Header="Rebuild as StandardNSP…" Click="RebuildStandardNspClicked" />
+                </MenuFlyout>
+              </Button.Flyout>
+            </Button>
             <Button x:Name="VerifyFileCancelButton" IsEnabled="False" IsVisible="False" Content="{Binding CancelAction}" Click="CancelFileVerification" Margin="0,0,8,0" />
             <Button x:Name="FileCompressButton" IsEnabled="False" Content="{Binding Nsz_Compress}" Tag="Compress" Click="RunOpenedPackageAction" Margin="0,0,8,0" />
             <Button x:Name="FileDecompressButton" IsEnabled="False" Content="{Binding Nsz_Decompress}" Tag="Decompress" Click="RunOpenedPackageAction" Margin="0,0,8,0" />

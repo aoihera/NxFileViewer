@@ -8,6 +8,18 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [4.2.1-beta1] - 2026-11-30
+
+### Added
+
+- Check uncompressed NSPs against the StandardNSP format and rebuild compatible dumps as separate NSP files with a SHA-256 result. The check validates NCA signatures, CNMT content hashes and sizes, ticket and certificate requirements, and the PFS0 layout.
+- Convert personalized tickets to Common Tickets using the source console's eTicket RSA keypair from local `prod.keys`. Use the verified Common certificate from a user-selected NSP or certificate file when required.
+- Rebuild DBI update dumps with a blanked ticket signature by using a matching signed ticket from a reference NSP. Validate the ticket body and signature before writing the output.
+
+### Verified
+
+- Rebuilt base, update and DLC dumps from nxdumptool, Sphaira and DBI to the same SHA-256 values as the nxdumptool references, including personalized base and DLC dumps.
+
 ## [4.2.0] - 2026-11-29
 
 ### Added

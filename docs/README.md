@@ -15,6 +15,7 @@
 | Homebrew, SD cards, emuMMC and Sphaira | [SD and MTP](SD-and-MTP.md) |
 | ZIP/7z archives and firmware | [Archives](User-guide.md#archives-and-firmware) · [Firmware verification](Firmware-verification.md) |
 | Compression and decompression | [NSZ plugin](NSZ-plugin.md) |
+| Check and rebuild StandardNSP dumps | [StandardNSP guide](StandardNSP.md) |
 | Convert, merge and split NSP/XCI | [Package engines](PACKAGE_ENGINES.md) |
 | NAND dumps and partition export | [NAND plugin](NAND-plugin.md) |
 | File associations and Explorer menus | [File associations](User-guide.md#windows-file-associations) · [Explorer integration](Explorer-integration.md) |

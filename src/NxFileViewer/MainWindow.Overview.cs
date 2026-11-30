@@ -206,6 +206,9 @@ public partial class MainWindow
     {
         var supported = _preferences.NszActive && _overviewPackage is { } package &&
             !Emignatik.NxFileViewer.Services.Mtp.MtpDirectSource.IsDirect(package.Path);
+        StandardNspButton.IsVisible = _openedPath != null && _overviewPackage?.Type == "NSP";
+        CheckStandardNspMenu.Header = StandardNspText("StandardNSP prüfen", "Check StandardNSP");
+        RebuildStandardNspMenu.Header = StandardNspText("Als StandardNSP neu bauen…", "Rebuild as StandardNSP…");
         FileCompressButton.IsVisible = supported && _overviewPackage?.Type is "NSP" or "XCI";
         FileDecompressButton.IsVisible = supported && _overviewPackage?.Type is "NSZ" or "XCZ";
         FileCompressButton.IsEnabled = FileCompressButton.IsVisible && _batchCancellation == null;
