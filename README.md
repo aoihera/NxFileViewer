@@ -3,7 +3,7 @@
 [![Viewer downloads](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/sandmaennchen5/fork_NxFileViewer/master/.github/downloads.json)](.github/Download-badge.md)
 ##
 ![Release](https://img.shields.io/github/v/release/sandmaennchen5/fork_NxFileViewer)
-![ReleaseOS](https://img.shields.io/badge/OS-Windows-success)
+![ReleaseOS](https://img.shields.io/badge/OS-Windows%20%7C%20Linux%20%7C%20macOS-success)
 ![ReleaseArchitecture](https://img.shields.io/badge/Architecture-x86%20%7C%20x64-blue)
 ![Release.NET 10](https://img.shields.io/badge/.NET-10-512BD4?style=flat-square&logo=dotnet)
 ![ReleaseUI](https://img.shields.io/badge/UI-Avalonia-512BD4)
@@ -76,16 +76,15 @@ Detailed workflows, configuration and limitations are in the **[documentation](d
 - Windows Explorer - Context Menu
 - update .NET 10 (November 10, 2026 End of support .NET 8)
 - Special sorting alphabetical by game (Base+Patch+DLC)
-### ⏳ In Progress
-- UI/UX Improvements
 - Avalonia UI
-- MTP (Sphaira) support
 - compress tools NSZ + ncsb_rust
+### ⏳ In Progress
+- Linux and MacOS
+- MTP (Sphaira) support
 - SuperNSP / SuperXCI Split and Merge tools NSC_Builder + nscb_rust
 - Automatic tool switching in case of failure
 - NUP File Support
 ### 🔜 Planned
-- Linux and MacOS
 ### 💭 Brainstorm / Ideas
 - Plugin nxdumphost (Dump content from switch via pc host and directly into batch)
 
