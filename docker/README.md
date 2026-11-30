@@ -27,10 +27,31 @@ eingebunden. Für Umbenennungen entferne in `compose.yaml` das Suffix `:ro` und
 gib dem Containerbenutzer Schreibrechte auf dem Host. Für einen Prerelease
 setze `NXFV_IMAGE_TAG` in `.env` auf dessen Git-Tag.
 
+Die Vorlage verwendet keine Docker-Neustartrichtlinie. Dadurch beendet
+**Container herunterfahren** den Container dauerhaft. Eine Richtlinie wie
+`restart: unless-stopped` startet ihn nach jedem Viewer-Ende erneut.
+
 `PUID` und `PGID` müssen dem NAS-Benutzer entsprechen, der den Spieleordner
 lesen darf. Die Werte zeigt der Docker-Host mit `id -u benutzername` und
 `id -g benutzername`. Der Container verwendet diese Kennung für den Zugriff auf
 `/games`; seine eigenen Daten-Volumes werden beim Start passend eingerichtet.
+
+## Lesezeichen im Dateidialog
+
+`NXFV_BOOKMARKS` fügt gemappte Containerordner in der linken Leiste des
+Dateidialogs hinzu. Das Format ist `container-pfad|Name`, mehrere Einträge
+werden mit Semikolon getrennt. Für jeden zusätzlichen Ordner muss auch ein
+Volume-Mount in `compose.yaml` vorhanden sein.
+
+```env
+NXFV_BOOKMARKS=/games|Games;/firmware|Firmware
+```
+
+```yaml
+volumes:
+  - "/volume1/media/switch:/games:ro"
+  - "/volume1/media/firmware:/firmware:ro"
+```
 
 Falls das GHCR-Paket privat ist, vor dem Start bei `ghcr.io` anmelden.
 

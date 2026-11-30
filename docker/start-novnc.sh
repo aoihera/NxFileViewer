@@ -12,6 +12,24 @@ if [[ "$(id -u)" == 0 ]]; then
     exec setpriv --reuid="$PUID" --regid="$PGID" --clear-groups "$0" "$@"
 fi
 
+configure_file_chooser_bookmarks() {
+    local bookmark_file path label entry
+    bookmark_file="$HOME/.config/gtk-3.0/bookmarks"
+    mkdir -p "$(dirname "$bookmark_file")"
+    touch "$bookmark_file"
+    IFS=';' read -ra bookmarks <<< "${NXFV_BOOKMARKS:-/games|Games}"
+    for entry in "${bookmarks[@]}"; do
+        path="${entry%%|*}"
+        label="${entry#*|}"
+        if [[ "$label" == "$entry" ]]; then label="$(basename "$path")"; fi
+        if [[ -d "$path" ]] && ! grep -Fqx "file://$path $label" "$bookmark_file"; then
+            printf 'file://%s %s\n' "$path" "$label" >> "$bookmark_file"
+        fi
+    done
+}
+
+configure_file_chooser_bookmarks
+
 children=()
 cleanup() {
     if (("${#children[@]}" > 0)); then
