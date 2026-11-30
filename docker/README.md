@@ -16,7 +16,7 @@ eigenen Ordner, kopiere beide Vorlagendateien hinein und passe `.env` an:
 mkdir nxfileviewer && cd nxfileviewer
 cp /pfad/zu/NxFileViewer/docker/docker-compose.example.yml compose.yaml
 cp /pfad/zu/NxFileViewer/docker/.env.example .env
-# .env bearbeiten: mindestens NXFV_GAMES_DIR anpassen
+# .env bearbeiten: NXFV_GAMES_DIR, PUID und PGID anpassen
 docker compose up -d --pull always
 ```
 
@@ -26,6 +26,11 @@ Spieleordner wird unter `/games` schreibgeschützt
 eingebunden. Für Umbenennungen entferne in `compose.yaml` das Suffix `:ro` und
 gib dem Containerbenutzer Schreibrechte auf dem Host. Für einen Prerelease
 setze `NXFV_IMAGE_TAG` in `.env` auf dessen Git-Tag.
+
+`PUID` und `PGID` müssen dem NAS-Benutzer entsprechen, der den Spieleordner
+lesen darf. Die Werte zeigt der Docker-Host mit `id -u benutzername` und
+`id -g benutzername`. Der Container verwendet diese Kennung für den Zugriff auf
+`/games`; seine eigenen Daten-Volumes werden beim Start passend eingerichtet.
 
 Falls das GHCR-Paket privat ist, vor dem Start bei `ghcr.io` anmelden.
 
@@ -56,6 +61,11 @@ NXFV_GAMES_DIR=/pfad/zu/spielen NXFV_BIND_ADDRESS=0.0.0.0 docker compose -f dock
 noVNC erreichst du dann direkt über `http://nas-hostname:6080`. Einen
 VNC-Client verbindest du mit `nas-hostname:5900`. Beide Zugänge steuern
 denselben Viewer und haben keine eigene Anmeldung.
+
+Beim Schließen des Viewer-Fensters bleibt noVNC geöffnet und zeigt eine Auswahl.
+**App starten** öffnet nur den Viewer erneut. **Container neu starten** startet
+Viewer, X11, VNC und noVNC innerhalb desselben Containers neu.
+**Container herunterfahren** beendet den Container.
 
 Einstellungen und Benutzerdateien bleiben in den benannten Docker-Volumes
 erhalten. Schlüssel lassen sich über die Viewer-Einstellungen laden. Dazu

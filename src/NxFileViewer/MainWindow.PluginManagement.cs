@@ -47,6 +47,26 @@ public partial class MainWindow
         var nsz = new NszPluginManager(settings, NullLogger<NszPluginManager>.Instance, Path.Combine(pluginRoot, "NSZ"));
         var versions = new PackageVersionStore(settings, engineRoot);
         var installer = new PackageEngineInstaller(rootDirectory: engineRoot);
+        var managedNsz = ActivePluginExecutable("NSZ");
+        ShowManagedPluginPath(NszCliPath, managedNsz);
+        ShowManagedPluginPath(NszGuiPath,
+            Path.GetFileName(managedNsz)?.StartsWith("nsz-gui", StringComparison.OrdinalIgnoreCase) == true ? managedNsz : null);
+        ShowManagedPluginPath(NandGuiPath, ActivePluginExecutable("NxNandManager"));
+        var rustPath = versions.ManagedPath(PackageComponent.Rust);
+        ShowManagedPluginPath(RustBackendPath, rustPath);
+        var desktopPath = versions.ManagedPath(PackageComponent.Desktop);
+        ShowManagedPluginPath(RustDesktopPath, desktopPath);
+        var kronosPath = versions.ManagedPath(PackageComponent.Kronos);
+        var kronosLauncher = kronosPath == null ? null : PluginGuiLauncher.KronosLauncherPath(kronosPath);
+        ShowManagedPluginPath(KronosGuiPath, kronosLauncher);
+        _preferences = _preferences with
+        {
+            RustBackendPath = string.IsNullOrWhiteSpace(_preferences.RustBackendPath) ? rustPath : _preferences.RustBackendPath,
+            RustDesktopPath = string.IsNullOrWhiteSpace(_preferences.RustDesktopPath) ? desktopPath : _preferences.RustDesktopPath,
+            KronosGuiPath = string.IsNullOrWhiteSpace(_preferences.KronosGuiPath) ? kronosLauncher : _preferences.KronosGuiPath
+        };
+        if (kronosPath != null && string.IsNullOrWhiteSpace(_preferences.SharedSettings.KronosPackageDirectory))
+            _preferences.SharedSettings.KronosPackageDirectory = _editedSharedSettings.KronosPackageDirectory = kronosPath;
 
         AddPluginRow(CreateManagedPluginSection("NxNandManager", config.NandRepository,
             nand.InstalledVersion ?? ReadInstalledVersion(settings.NandExecutablePath), settings.NandPluginActive,
@@ -58,11 +78,14 @@ public partial class MainWindow
             nsz.OldVersionDirectories, nsz.RemoveOldVersions, SaveNsz, nsz.RootDirectory,
             supportsManagement: ExternalSources.PluginPackage("Nsz") != null));
         var nxPress = ManagedNxPress();
+        NxPressPath.PlaceholderText = nxPress.Executable;
+        RefreshEngineAvailability();
+        var canInstallNxPress = ExternalSources.PluginPackage("NxPress") != null;
         AddPluginRow(CreateManagedPluginSection("NXPress", config.NxPressRepository,
-            ReadInstalledVersion(nxPress.Executable), ExternalSources.PluginPackage("NxPress") != null,
+            ReadInstalledVersion(nxPress.Executable), canInstallNxPress,
             nxPress.UpdateAsync, nxPress.CanRollback, nxPress.Rollback, nxPress.OldVersions,
             nxPress.RemoveOldVersions, RefreshFilePackageActions,
-            supportsManagement: ExternalSources.PluginPackage("NxPress") != null));
+            supportsManagement: canInstallNxPress));
         var rust = CreatePackageSection("nscb_rust", config.RustPackageRepository, PackageComponent.Rust,
             (progress, token) => installer.InstallAsync(PackageEngine.Rust, progress, token));
         var desktop = CreatePackageSection("NSCB Desktop", config.RustDesktopRepository, PackageComponent.Desktop, installer.InstallDesktopAsync);
@@ -83,7 +106,7 @@ public partial class MainWindow
 
         void SaveNand()
         {
-            if (string.IsNullOrWhiteSpace(NandGuiPath.Text) || NandGuiPath.Text == _preferences.NandGuiPath)
+            if (string.IsNullOrWhiteSpace(NandGuiPath.Text) || EffectivePluginPath(NandGuiPath) == _preferences.NandGuiPath)
                 NandGuiPath.Text = settings.NandExecutablePath;
             _editedSharedSettings.NandExecutablePath = settings.NandExecutablePath;
             _preferences = _preferences with { NandGuiPath = settings.NandExecutablePath };
@@ -136,6 +159,14 @@ public partial class MainWindow
                 }, supportsManagement: supportsManagement, sessionsRoot: component == PackageComponent.Kronos
                     ? Path.Combine(Emignatik.NxFileViewer.Utils.PathHelper.CurrentAppDir, "Plugins", "KronosGuiSessions") : null);
         }
+    }
+
+    private static void ShowManagedPluginPath(TextBox box, string? managed)
+    {
+        box.PlaceholderText = File.Exists(managed) ? managed : null;
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        if (box.PlaceholderText != null && string.Equals(box.Text?.Trim(), managed, comparison))
+            box.Text = null;
     }
 
     private void AddPluginRow(Control content)

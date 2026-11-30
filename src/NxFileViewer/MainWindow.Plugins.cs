@@ -12,6 +12,12 @@ namespace NxFileViewer.Avalonia;
 
 public partial class MainWindow
 {
+    private static string? ResolveNxPressExecutable(string? configuredPath) =>
+        string.IsNullOrWhiteSpace(configuredPath) ? ManagedNxPress().Executable : configuredPath.Trim();
+
+    private static string? EffectivePluginPath(TextBox box) =>
+        string.IsNullOrWhiteSpace(box.Text) ? box.PlaceholderText : box.Text.Trim();
+
     private TextBox PluginPathBox(object? sender) => ((sender as Button)?.Tag as string) switch
     {
         "NSZ" => NszGuiPath,
@@ -19,16 +25,20 @@ public partial class MainWindow
         "Rust" => RustDesktopPath,
         "Backend" => RustBackendPath,
         "Kronos" => KronosGuiPath,
+        "NXPress" => NxPressPath,
         _ => throw new ArgumentException("Unknown plugin.")
     };
 
     private async void BrowsePlugin(object? sender, RoutedEventArgs e)
     {
         var nand = sender is Button { Tag: "NAND" };
+        var nxPress = sender is Button { Tag: "NXPress" };
         var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
             Title = _text.Workspace_Plugins,
-            FileTypeFilter = [new FilePickerFileType("Windows") { Patterns = nand ? ["*.exe"] : ["*.exe", "*.bat"] }]
+            FileTypeFilter = nxPress && !OperatingSystem.IsWindows()
+                ? [FilePickerFileTypes.All]
+                : [new FilePickerFileType("Windows") { Patterns = nand || nxPress ? ["*.exe"] : ["*.exe", "*.bat"] }]
         });
         if (files.FirstOrDefault()?.TryGetLocalPath() is { } path)
             PluginPathBox(sender).Text = path;
@@ -50,7 +60,8 @@ public partial class MainWindow
         try
         {
             var plugin = (sender as Button)?.Tag as string;
-            var selected = ReferenceEquals(sender, HomeNandLaunch) ? _preferences.NandGuiPath : PluginPathBox(sender).Text;
+            var selected = ReferenceEquals(sender, HomeNandLaunch) ? _preferences.NandGuiPath : EffectivePluginPath(PluginPathBox(sender));
+            if (plugin == "NXPress") selected = ResolveNxPressExecutable(selected);
             if (string.IsNullOrWhiteSpace(selected)) throw new FileNotFoundException(_text.Workspace_Plugins);
             var path = Path.GetFullPath(selected);
             if (!File.Exists(path))
@@ -65,7 +76,7 @@ public partial class MainWindow
                     keys = Path.GetFullPath(bis.Trim());
                 }
             }
-            var backend = RustBackendPath.Text;
+            var backend = EffectivePluginPath(RustBackendPath);
             if (sender is Button button) button.IsEnabled = false;
             try
             {
@@ -73,6 +84,9 @@ public partial class MainWindow
                 {
                     switch (plugin)
                     {
+                        case "NXPress":
+                            Process.Start(PluginGuiLauncher.CreateStartInfo(path, nand: false))?.Dispose();
+                            break;
                         case "NSZ":
                             PluginGuiLauncher.Open(path, false, keys);
                             break;

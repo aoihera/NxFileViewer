@@ -50,7 +50,13 @@ Terminal=false
     try {
         $env:ARCH = if ($RuntimeIdentifier -eq 'linux-arm64') { 'aarch64' } else { 'x86_64' }
         $env:APPIMAGE_EXTRACT_AND_RUN = '1'
-        & $Tool $appDir $asset | Out-Host
+        $arguments = @($appDir, $asset)
+        if ($env:NXFV_APPIMAGE_RUNTIME_DIR) {
+            $runtime = Join-Path $env:NXFV_APPIMAGE_RUNTIME_DIR "runtime-$($env:ARCH)"
+            if (!(Test-Path -LiteralPath $runtime -PathType Leaf)) { throw "AppImage runtime missing: $runtime" }
+            $arguments = @('--runtime-file', $runtime) + $arguments
+        }
+        & $Tool @arguments | Out-Host
         if ($LASTEXITCODE -ne 0) { throw "appimagetool failed ($LASTEXITCODE)." }
     } finally {
         $env:ARCH = $previousArch

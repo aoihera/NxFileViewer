@@ -48,7 +48,7 @@ public partial class MainWindow
     private async Task RunNupToolAsync(NxPressArchiveAction action)
     {
         if (!NupToolsAvailable) return;
-        var executable = ManagedNxPress().Executable;
+        var executable = ResolveNxPressExecutable(_preferences.NxPressPath);
         if (!File.Exists(executable))
         {
             StatusText.Text = $"NXPress · {_text.Component_NotInstalled}";

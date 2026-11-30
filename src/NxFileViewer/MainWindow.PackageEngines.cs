@@ -11,14 +11,6 @@ namespace NxFileViewer.Avalonia;
 
 public partial class MainWindow
 {
-    private static PackageEngine[] PackageEngines(PackageEngine selection)
-    {
-        var primary = selection.Primary();
-        return selection.HasBackup()
-            ? [primary, primary == PackageEngine.Rust ? PackageEngine.Kronos : PackageEngine.Rust]
-            : [primary];
-    }
-
     private static string ResolvePackageKronosDirectory(ViewerPreferences preferences)
     {
         var configured = preferences.KronosGuiPath;
@@ -27,39 +19,42 @@ public partial class MainWindow
             string.IsNullOrWhiteSpace(directory) ? preferences.SharedSettings.KronosPackageDirectory : directory);
     }
 
-    private static bool PackageEngineAvailable(PackageEngine engine, string rust, string kronos) =>
-        engine == PackageEngine.NxPress ? File.Exists(ManagedNxPress().Executable) :
+    private static bool PackageEngineAvailable(PackageEngine engine, string rust, string kronos, string? nxPress = null) =>
+        engine == PackageEngine.NxPress ? File.Exists(nxPress) :
         engine == PackageEngine.Rust ? File.Exists(rust) :
         OperatingSystem.IsWindows() && !string.IsNullOrWhiteSpace(kronos) &&
         File.Exists(Path.Combine(kronos, "runtime", "python.exe")) &&
         File.Exists(Path.Combine(kronos, "ztools", "squirrel.py"));
 
-    private string RunPackageEngines(PackageEngine selection, PackageOperation operation, IReadOnlyList<string> sources,
+    private string RunPackageEngines(PackageEngine[] engines, PackageOperation operation, IReadOnlyList<string> sources,
         string type, string rust, string kronos, string keys, string job, Action<string> validate,
-        PackageProgress progress, CancellationToken token, bool explicitTarget)
+        PackageProgress progress, CancellationToken token, bool explicitTarget, Action<string> selectLogPlugin, string? nxPress)
     {
-        var engines = PackageEngines(selection);
         var failures = new List<string>(engines.Length);
         foreach (var engine in engines)
         {
             token.ThrowIfCancellationRequested();
             try
             {
-                if (!PackageEngineAvailable(engine, rust, kronos))
+                if (!PackageEngineAvailable(engine, rust, kronos, nxPress))
                     throw new FileNotFoundException("Package engine not installed: " + engine);
 
                 var attempt = Path.Combine(job, engine.ToString());
                 var output = Path.Combine(attempt, "output");
                 Directory.CreateDirectory(output);
+                selectLogPlugin(engine == PackageEngine.NxPress ? "NXPRESS" : "PACKAGE");
                 if (engine == PackageEngine.NxPress)
                 {
-                    var nxPress = ManagedNxPress().Executable ?? throw new FileNotFoundException("NXPress");
-                    RunNxPress(nxPress, NxPressPlugin.PackageArguments(operation, sources, output, type, keys),
+
+                    var nxPressType = operation == PackageOperation.Merge && !explicitTarget
+                        ? sources.Any(path => Path.GetExtension(path).Equals(".xci", StringComparison.OrdinalIgnoreCase)) ? "xci" : "nsp"
+                        : type;
+                    RunNxPress(nxPress!, NxPressPlugin.PackageArguments(operation, sources, output, nxPressType, keys),
                         attempt, $"{operation} · {Path.GetFileName(sources[0])}", progress, token);
                     if (Directory.EnumerateFiles(output, "*", SearchOption.AllDirectories).Any(path =>
                         operation == PackageOperation.Split && !explicitTarget
                             ? Path.GetExtension(path).ToLowerInvariant() is not (".nsp" or ".xci")
-                            : !Path.GetExtension(path).Equals("." + type, StringComparison.OrdinalIgnoreCase)))
+                            : !Path.GetExtension(path).Equals("." + nxPressType, StringComparison.OrdinalIgnoreCase)))
                         throw new InvalidDataException(NxPressText(
                             "NXPress chose a different output format for this package.",
                             "NXPress hat für dieses Paket ein anderes Ausgabeformat gewählt.",
@@ -111,7 +106,7 @@ public partial class MainWindow
             {
                 var message = $"{engine} · {error.Message}";
                 failures.Add(message);
-                QueuePluginLog("WARN", "PACKAGE", message);
+                QueuePluginLog("WARN", engine == PackageEngine.NxPress ? "NXPRESS" : "PACKAGE", message);
                 progress(message);
             }
         }

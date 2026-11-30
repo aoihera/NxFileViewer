@@ -110,6 +110,21 @@ public sealed class PackageVersionStore(IAppSettings settings, string? rootDirec
             Write(component, new(relative, previous));
         }
     }
+    internal string? ManagedPath(PackageComponent component)
+    {
+        try
+        {
+            var state = Read(component);
+            if (state == null) return null;
+            var path = Resolve(state.Current);
+            return Valid(component, path) ? path : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
     public bool CanRollback(PackageComponent component)
     {
         try {

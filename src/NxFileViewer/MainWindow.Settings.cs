@@ -1,4 +1,5 @@
 using System;
+using Emignatik.NxFileViewer.Settings;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
@@ -6,6 +7,7 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Styling;
 using Emignatik.NxFileViewer.Localization.Keys;
+using Emignatik.NxFileViewer.Services.PackageOperations;
 
 namespace NxFileViewer.Avalonia;
 
@@ -83,12 +85,12 @@ public partial class MainWindow
         NszActiveSetting.IsChecked = preferences.NszActive;
         RefreshFilePackageActions();
         PackageOperationsActiveSetting.IsChecked = PackagePluginSettingsTab.IsVisible = preferences.PackageOperationsActive;
-        PackageEngineSetting.SelectedIndex = (int)preferences.SharedSettings.PackageEngine;
+        LoadEngineSelections(preferences);
         _keysPath = ResolveKeyFile(preferences.ProdKeysPath, "prod.keys");
         PackageFile.TitleKeysFilePath = ResolveKeyFile(preferences.TitleKeysPath, "title.keys");
         PackageFile.CustomTitleKeysPath = preferences.TitleKeysPath;
-        CompressionEngineSetting.SelectedIndex = preferences.CompressionEngine;
         NszCliPath.Text = preferences.NszCliPath;
+        NxPressPath.Text = preferences.NxPressPath;
         CompressionLevelSetting.Text = preferences.CompressionLevel.ToString(System.Globalization.CultureInfo.InvariantCulture);
         CompressionModeSetting.SelectedIndex = preferences.CompressionMode;
         if (CompressionBlockSetting.Items.Count == 0)
@@ -138,13 +140,84 @@ public partial class MainWindow
 
     private sealed record CompressionBlockChoice(int Exponent, string Label) { public override string ToString() => Label; }
     private int ReadCompressionLevel() => int.TryParse(CompressionLevelSetting.Text, out var value) && value is >= 1 and <= 22 ? value : throw new ArgumentException(_text.Nsz_Level);
+    private static readonly NszCompressionEngine[] CompressionChoices =
+        [NszCompressionEngine.Rust, NszCompressionEngine.Nsz, NszCompressionEngine.NxPress, NszCompressionEngine.None];
+
+    private static readonly PackageEngine[] PackageChoices =
+        [PackageEngine.Rust, PackageEngine.Kronos, PackageEngine.NxPress, PackageEngine.None];
+
+    private void LoadEngineSelections(ViewerPreferences preferences)
+    {
+        var primary = NxPressText("Primary engine", "Hauptengine", "Moteur principal", "Motor principal");
+        var backup = NxPressText("Backup engine", "Backupengine", "Moteur de secours", "Motor de respaldo");
+        var none = NxPressText("None", "Keine", "Aucun", "Ninguno");
+        CompressionPrimaryEngineLabel.Text = PackagePrimaryEngineLabel.Text = primary;
+        CompressionBackupEngineLabel.Text = PackageBackupEngineLabel.Text = backup;
+        CompressionNoPrimaryEngineOption.Content = PackageNoPrimaryEngineOption.Content =
+            CompressionNoBackupEngineOption.Content = PackageNoBackupEngineOption.Content = none;
+        RefreshEngineAvailability();
+
+        var compressionPrimary = preferences.PrimaryCompressionEngine();
+        var packagePrimary = preferences.SharedSettings.PackageEngine.Primary();
+        CompressionEngineSetting.SelectedIndex = Array.IndexOf(CompressionChoices, compressionPrimary);
+        PackageEngineSetting.SelectedIndex = Array.IndexOf(PackageChoices, packagePrimary);
+
+        var compressionBackup = preferences.CompressionEngines().FirstOrDefault(engine => engine != compressionPrimary, NszCompressionEngine.None);
+        var packageBackup = preferences.PackageEngines().FirstOrDefault(engine => engine != packagePrimary, PackageEngine.None);
+        CompressionBackupEngineSetting.SelectedIndex = compressionBackup == NszCompressionEngine.None ? 0 : Array.IndexOf(CompressionChoices, compressionBackup) + 1;
+        PackageBackupEngineSetting.SelectedIndex = packageBackup == PackageEngine.None ? 0 : Array.IndexOf(PackageChoices, packageBackup) + 1;
+    }
+
+    private void EnginePathChanged(object? sender, TextChangedEventArgs e) => RefreshEngineAvailability();
+
+    private void RefreshEngineAvailability()
+    {
+        if (CompressionBackupEngineSetting == null || PackageBackupEngineSetting == null ||
+            NszCliPath == null || RustBackendPath == null || KronosGuiPath == null) return;
+
+        var rust = PackageEnginePaths.ResolveRust(EffectivePluginPath(RustBackendPath) ?? "");
+        var kronos = ResolvePackageKronosDirectory(_preferences with { KronosGuiPath = EffectivePluginPath(KronosGuiPath) });
+        var nxPress = File.Exists(ResolveNxPressExecutable(NxPressPath?.Text));
+        var unavailable = NxPressText("not installed", "nicht installiert", "non installé", "no instalado");
+
+        SetEngineOption(CompressionEngineSetting, CompressionBackupEngineSetting, 0, "cxfcxf / nscb_rust", File.Exists(rust));
+        SetEngineOption(CompressionEngineSetting, CompressionBackupEngineSetting, 1, "nicoboss/nsz", File.Exists(EffectivePluginPath(NszCliPath)));
+        SetEngineOption(CompressionEngineSetting, CompressionBackupEngineSetting, 2, "NXPress", nxPress);
+        SetEngineOption(PackageEngineSetting, PackageBackupEngineSetting, 0, "cxfcxf / nscb_rust", File.Exists(rust));
+        SetEngineOption(PackageEngineSetting, PackageBackupEngineSetting, 1, "Kronos / NSC_BUILDER", PackageEngineAvailable(PackageEngine.Kronos, rust, kronos));
+        SetEngineOption(PackageEngineSetting, PackageBackupEngineSetting, 2, "NXPress", nxPress);
+
+        void SetEngineOption(ComboBox primary, ComboBox backup, int index, string name, bool installed)
+        {
+            var label = installed ? name : $"{name} ({unavailable})";
+            ((ComboBoxItem)primary.Items[index]!).Content = label;
+            ((ComboBoxItem)backup.Items[index + 1]!).Content = label;
+        }
+    }
+
+    private static void ClearDuplicateBackup(ComboBox primary, ComboBox backup)
+    {
+        if (primary.SelectedIndex >= 0 && backup.SelectedIndex == primary.SelectedIndex + 1)
+            backup.SelectedIndex = 0;
+    }
+
+    private void PackageEngineChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (PackageEngineSetting != null && PackageBackupEngineSetting != null)
+            ClearDuplicateBackup(PackageEngineSetting, PackageBackupEngineSetting);
+    }
+
     private void CompressionEngineChanged(object? sender, SelectionChangedEventArgs e)
     {
-        if (CompressionModeSetting == null || CompressionBlockSetting == null) return;
-        CompressionModeSetting.IsEnabled = CompressionEngineSetting.SelectedIndex != 0;
-        ToolTip.SetTip(CompressionLevelSetting, CompressionEngineSetting.SelectedIndex == 4 ? "NXPress: 1–19" : null);
-        CompressionBlockSetting.IsEnabled = CompressionModeSetting.IsEnabled && CompressionEngineSetting.SelectedIndex != 4 && CompressionModeSetting.SelectedIndex == 2;
+        if (CompressionModeSetting == null || CompressionBlockSetting == null || CompressionBackupEngineSetting == null) return;
+        ClearDuplicateBackup(CompressionEngineSetting, CompressionBackupEngineSetting);
+        var primary = CompressionEngineSetting.SelectedIndex;
+        var backup = CompressionBackupEngineSetting.SelectedIndex;
+        CompressionModeSetting.IsEnabled = primary is 1 or 2 || backup is 2 or 3;
+        ToolTip.SetTip(CompressionLevelSetting, primary == 2 || backup == 3 ? "NXPress: 1–19" : null);
+        CompressionBlockSetting.IsEnabled = (primary == 1 || backup == 2) && CompressionModeSetting.SelectedIndex == 2;
     }
+
     private void SavePreferences(object? sender, RoutedEventArgs e)
     {
         if (_keyDownloadCancellation != null) return;
@@ -153,7 +226,7 @@ public partial class MainWindow
         _editedSharedSettings.AlwaysReloadKeysBeforeOpen = ReloadKeysBeforeOpenSetting.IsChecked == true;
         _editedSharedSettings.SaveTicketKeys = SaveTicketKeysSetting.IsChecked == true;
         _editedSharedSettings.NandBisKeysPath = NandBisKeysPath.Text?.Trim() ?? "";
-        _editedSharedSettings.PackageEngine = (Emignatik.NxFileViewer.Settings.PackageEngine)Math.Max(0, PackageEngineSetting.SelectedIndex);
+        _editedSharedSettings.PackageEngine = PackageChoices[Math.Max(0, PackageEngineSetting.SelectedIndex)];
         _editedSharedSettings.EnableNup = NupActiveSetting.IsChecked == true;
         _editedSharedSettings.EnableNandPlugin = NandPluginActiveSetting.IsChecked == true;
         if (OperatingSystem.IsWindows()) _editedSharedSettings.EnableMtp = MtpActiveSetting.IsChecked == true;
@@ -163,7 +236,7 @@ public partial class MainWindow
         var preferences = new ViewerPreferences(
             (LanguageChoice.SelectedItem as ComboBoxItem)?.Tag as string ?? "",
             (ThemeChoice.SelectedItem as ComboBoxItem)?.Tag as string ?? "",
-            SettingsKeysPath.Text, NszGuiPath.Text, NandGuiPath.Text, RustDesktopPath.Text, KronosGuiPath.Text, RustBackendPath.Text) { SharedSettings = _editedSharedSettings, PluginLogLevels = _pluginLogEditors.ToDictionary(pair => pair.Key, pair => (pair.Value.SelectedItem as ComboBoxItem)?.Tag as string ?? ""), OutputModes = _outputEditors.ToDictionary(pair => pair.Key, pair => pair.Value.SelectedIndex), CustomOutputFolder = _customOutputEditor.Text, InvalidFileNameCharsReplacement = _invalidReplacementEditor.Text ?? "", ReplaceWhiteSpaceChars = _replaceWhiteSpaceEditor.IsChecked == true, WhiteSpaceCharsReplacement = _whiteSpaceReplacementEditor.Text ?? "", InjectTicketKeys = InjectTicketsSetting.IsChecked == true, NszActive = NszActiveSetting.IsChecked == true, PackageOperationsActive = PackageOperationsActiveSetting.IsChecked == true, ExportVisibleColumnsOnly = ExportVisibleSetting.IsChecked == true, LogMinimumLevel = (LogLevelSetting.SelectedItem as ComboBoxItem)?.Tag as string ?? "INFO", LogFileRetention = (int)(LogRetentionSetting.Value ?? 14), CheckUpdatesOnStart = AutoUpdateSetting.IsChecked == true, IncludePreReleases = PreReleaseSetting.IsChecked == true, CompressionEngine = CompressionEngineSetting.SelectedIndex, NszCliPath = NszCliPath.Text, CompressionLevel = int.TryParse(CompressionLevelSetting.Text, out var compressionLevel) ? compressionLevel : 0, CompressionMode = CompressionModeSetting.SelectedIndex, CompressionBlockSize = (CompressionBlockSetting.SelectedItem as CompressionBlockChoice)?.Exponent ?? 20, TitleKeysPath = TitleKeysPath.Text, TitleDbRepository = (TitleDbRepositoryChoice.SelectedItem as ComboBoxItem)?.Tag as string, NamingPatterns = _patternEditors.ToDictionary(pair => pair.Key, pair => pair.Value.Text ?? ""), VerifyOnOpen = VerifyOnOpenSetting.IsChecked == true, NandActive = NandActiveSetting.IsChecked == true, FirmwareActive = FirmwareActiveSetting.IsChecked == true, BatchHistoryEnabled = HistoryEnabledSetting.IsChecked == true, BatchHistoryLimit = (int)(HistoryLimitSetting.Value ?? 5), AutoVerifyBatchDrop = AutoVerifyBatchDropSetting.IsChecked == true, NszDirectStart = NszDirectSetting.IsChecked == true, NandDirectStart = NandDirectSetting.IsChecked == true, RustDirectStart = RustDirectSetting.IsChecked == true, KronosDirectStart = KronosDirectSetting.IsChecked == true };
+            SettingsKeysPath.Text, EffectivePluginPath(NszGuiPath), EffectivePluginPath(NandGuiPath), EffectivePluginPath(RustDesktopPath), EffectivePluginPath(KronosGuiPath), EffectivePluginPath(RustBackendPath)) { SharedSettings = _editedSharedSettings, PluginLogLevels = _pluginLogEditors.ToDictionary(pair => pair.Key, pair => (pair.Value.SelectedItem as ComboBoxItem)?.Tag as string ?? ""), OutputModes = _outputEditors.ToDictionary(pair => pair.Key, pair => pair.Value.SelectedIndex), CustomOutputFolder = _customOutputEditor.Text, InvalidFileNameCharsReplacement = _invalidReplacementEditor.Text ?? "", ReplaceWhiteSpaceChars = _replaceWhiteSpaceEditor.IsChecked == true, WhiteSpaceCharsReplacement = _whiteSpaceReplacementEditor.Text ?? "", InjectTicketKeys = InjectTicketsSetting.IsChecked == true, NszActive = NszActiveSetting.IsChecked == true, PackageOperationsActive = PackageOperationsActiveSetting.IsChecked == true, ExportVisibleColumnsOnly = ExportVisibleSetting.IsChecked == true, LogMinimumLevel = (LogLevelSetting.SelectedItem as ComboBoxItem)?.Tag as string ?? "INFO", LogFileRetention = (int)(LogRetentionSetting.Value ?? 14), CheckUpdatesOnStart = AutoUpdateSetting.IsChecked == true, IncludePreReleases = PreReleaseSetting.IsChecked == true, CompressionEngine = CompressionEngineSetting.SelectedIndex switch { 2 => 4, 3 => 5, 1 => 1, _ => 0 }, CompressionBackupEngine = CompressionBackupEngineSetting.SelectedIndex > 0 ? CompressionChoices[CompressionBackupEngineSetting.SelectedIndex - 1] : null, PackageBackupEngine = PackageBackupEngineSetting.SelectedIndex > 0 ? PackageChoices[PackageBackupEngineSetting.SelectedIndex - 1] : null, NszCliPath = EffectivePluginPath(NszCliPath), NxPressPath = NxPressPath.Text?.Trim(), CompressionLevel = int.TryParse(CompressionLevelSetting.Text, out var compressionLevel) ? compressionLevel : 0, CompressionMode = CompressionModeSetting.SelectedIndex, CompressionBlockSize = (CompressionBlockSetting.SelectedItem as CompressionBlockChoice)?.Exponent ?? 20, TitleKeysPath = TitleKeysPath.Text, TitleDbRepository = (TitleDbRepositoryChoice.SelectedItem as ComboBoxItem)?.Tag as string, NamingPatterns = _patternEditors.ToDictionary(pair => pair.Key, pair => pair.Value.Text ?? ""), VerifyOnOpen = VerifyOnOpenSetting.IsChecked == true, NandActive = NandActiveSetting.IsChecked == true, FirmwareActive = FirmwareActiveSetting.IsChecked == true, BatchHistoryEnabled = HistoryEnabledSetting.IsChecked == true, BatchHistoryLimit = (int)(HistoryLimitSetting.Value ?? 5), AutoVerifyBatchDrop = AutoVerifyBatchDropSetting.IsChecked == true, NszDirectStart = NszDirectSetting.IsChecked == true, NandDirectStart = NandDirectSetting.IsChecked == true, RustDirectStart = RustDirectSetting.IsChecked == true, KronosDirectStart = KronosDirectSetting.IsChecked == true };
         try
         {
             if (preferences.CompressionLevel is < 1 or > 22) throw new ArgumentException(_text.Nsz_Level);

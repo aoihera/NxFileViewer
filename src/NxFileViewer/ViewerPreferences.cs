@@ -29,6 +29,47 @@ internal sealed record ViewerPreferences(string Language = "", string Theme = ""
     public bool CheckUpdatesOnStart { get; init; } = DefaultSettings.Get<bool>("Settings", "CheckViewerUpdatesOnStartup");
     public bool IncludePreReleases { get; init; }
     public int CompressionEngine { get; init; }
+    public NszCompressionEngine? CompressionBackupEngine { get; init; }
+    public PackageEngine? PackageBackupEngine { get; init; }
+
+    internal NszCompressionEngine PrimaryCompressionEngine() => CompressionEngine switch
+    {
+        1 or 3 => NszCompressionEngine.Nsz,
+        4 => NszCompressionEngine.NxPress,
+        5 => NszCompressionEngine.None,
+        _ => NszCompressionEngine.Rust
+    };
+
+    internal NszCompressionEngine[] CompressionEngines()
+    {
+        var primary = PrimaryCompressionEngine();
+        var backup = CompressionBackupEngine ?? (CompressionEngine switch
+        {
+            2 => NszCompressionEngine.Nsz,
+            3 => NszCompressionEngine.Rust,
+            _ => NszCompressionEngine.None
+        });
+        if (backup is not (NszCompressionEngine.Rust or NszCompressionEngine.Nsz or NszCompressionEngine.NxPress) || backup == primary)
+            return primary == NszCompressionEngine.None ? [] : [primary];
+        return primary == NszCompressionEngine.None ? [backup] : [primary, backup];
+    }
+
+    internal PackageEngine[] PackageEngines()
+    {
+        var selection = SharedSettings.PackageEngine;
+        var primary = selection.Primary();
+        var backup = PackageBackupEngine ?? (selection switch
+        {
+            PackageEngine.RustWithKronosBackup => PackageEngine.Kronos,
+            PackageEngine.KronosWithRustBackup => PackageEngine.Rust,
+            _ => PackageEngine.None
+        });
+        if (backup is not (PackageEngine.Rust or PackageEngine.Kronos or PackageEngine.NxPress) || backup == primary)
+            return primary == PackageEngine.None ? [] : [primary];
+        return primary == PackageEngine.None ? [backup] : [primary, backup];
+    }
+
+    public string? NxPressPath { get; init; }
     public string? NszCliPath { get; init; }
     public int CompressionLevel { get; init; } = 18;
     public int CompressionMode { get; init; }
@@ -141,7 +182,7 @@ internal sealed record ViewerPreferences(string Language = "", string Theme = ""
         LogFileRetention = settings.LogFileRetentionCount,
         CheckUpdatesOnStart = settings.CheckViewerUpdatesOnStartup,
         IncludePreReleases = settings.IncludeViewerPrereleases,
-        CompressionEngine = settings.NszCompressionEngine switch { NszCompressionEngine.Rust => 0, NszCompressionEngine.Nsz => 1, NszCompressionEngine.RustWithNszBackup => 2, NszCompressionEngine.NxPress => 4, _ => 3 },
+        CompressionEngine = settings.NszCompressionEngine switch { NszCompressionEngine.Rust => 0, NszCompressionEngine.Nsz => 1, NszCompressionEngine.RustWithNszBackup => 2, NszCompressionEngine.NxPress => 4, NszCompressionEngine.None => 5, _ => 3 },
         CompressionLevel = settings.NszCompressionLevel,
         CompressionMode = (int)settings.NszCompressionMode,
         CompressionBlockSize = settings.NszBlockSizeExponent,
@@ -180,7 +221,7 @@ internal sealed record ViewerPreferences(string Language = "", string Theme = ""
         settings.InjectTicketKeys = InjectTicketKeys; settings.EnableBatchHistory = BatchHistoryEnabled; settings.BatchHistoryLimit = BatchHistoryLimit;
         settings.VerifyBatchDrops = AutoVerifyBatchDrop; settings.VerifyFilesOpenedInProgram = VerifyOnOpen; settings.BatchExportVisibleColumnsOnly = ExportVisibleColumnsOnly;
         settings.CheckViewerUpdatesOnStartup = CheckUpdatesOnStart; settings.IncludeViewerPrereleases = IncludePreReleases; settings.LogFileRetentionCount = LogFileRetention;
-        settings.NszCompressionEngine = CompressionEngine switch { 1 => NszCompressionEngine.Nsz, 2 => NszCompressionEngine.RustWithNszBackup, 3 => NszCompressionEngine.NszWithRustBackup, 4 => NszCompressionEngine.NxPress, _ => NszCompressionEngine.Rust };
+        settings.NszCompressionEngine = CompressionEngine switch { 1 => NszCompressionEngine.Nsz, 2 => NszCompressionEngine.RustWithNszBackup, 3 => NszCompressionEngine.NszWithRustBackup, 4 => NszCompressionEngine.NxPress, 5 => NszCompressionEngine.None, _ => NszCompressionEngine.Rust };
         settings.NszCompressionMode = (NszCompressionMode)CompressionMode; settings.NszCompressionLevel = CompressionLevel; settings.NszBlockSizeExponent = CompressionBlockSize;
         settings.EnableNszGui = NszDirectStart; settings.EnableNandGui = NandDirectStart; settings.EnableRustDesktopGui = RustDirectStart; settings.EnableKronosGui = KronosDirectStart;
         settings.TitleDbRepository = TitleDbRepository ?? settings.TitleDbRepository; settings.CustomOutputDirectory = CustomOutputFolder ?? "";

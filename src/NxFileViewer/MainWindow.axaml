@@ -960,21 +960,28 @@
                       <StackPanel Margin="16" Spacing="8">
                         <Border Classes="overview-group">
                           <StackPanel Spacing="8">
-                            <TextBlock Text="{Binding Package_Engine}" FontWeight="Bold" />
-                            <ComboBox x:Name="CompressionEngineSetting" MinWidth="220" SelectionChanged="CompressionEngineChanged">
-                              <ComboBoxItem Content="cxfcxf / nscb_rust" />
-                              <ComboBoxItem Content="nicoboss/nsz" /><ComboBoxItem Content="cxfcxf / nscb_rust (Backup nicoboss/nsz)"/><ComboBoxItem Content="nicoboss/nsz (Backup cxfcxf / nscb_rust)"/>
-                              <ComboBoxItem Content="NXPress" />
-                            </ComboBox>
+                            <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+                              <StackPanel Spacing="6">
+                                <TextBlock x:Name="CompressionPrimaryEngineLabel" />
+                                <ComboBox x:Name="CompressionEngineSetting" HorizontalAlignment="Stretch" SelectionChanged="CompressionEngineChanged">
+                                  <ComboBoxItem Content="cxfcxf / nscb_rust" />
+                                  <ComboBoxItem Content="nicoboss/nsz" />
+                                  <ComboBoxItem Content="NXPress" />
+                                  <ComboBoxItem x:Name="CompressionNoPrimaryEngineOption" />
+                                </ComboBox>
+                              </StackPanel>
+                              <StackPanel Grid.Column="1" Spacing="6">
+                                <TextBlock x:Name="CompressionBackupEngineLabel" />
+                                <ComboBox x:Name="CompressionBackupEngineSetting" HorizontalAlignment="Stretch" SelectionChanged="CompressionEngineChanged">
+                                  <ComboBoxItem x:Name="CompressionNoBackupEngineOption" />
+                                  <ComboBoxItem Content="cxfcxf / nscb_rust" />
+                                  <ComboBoxItem Content="nicoboss/nsz" />
+                                  <ComboBoxItem Content="NXPress" />
+                                </ComboBox>
+                              </StackPanel>
+                            </Grid>
                             <TextBlock Text="{Binding Nsz_Level}" />
                             <TextBox x:Name="CompressionLevelSetting" Text="18" />
-                          </StackPanel>
-                        </Border>
-                        <Border Classes="overview-group">
-                          <StackPanel Spacing="8">
-                            <TextBlock Text="NSZ" FontWeight="Bold" />
-                            <TextBlock Text="NSZ CLI" />
-                            <TextBox x:Name="NszCliPath" />
                             <TextBlock Text="{Binding Nsz_Mode}" />
                             <ComboBox x:Name="CompressionModeSetting" SelectionChanged="CompressionEngineChanged" MinWidth="220" ToolTip.Tip="{Binding Nsz_ModeTip}">
                               <ComboBoxItem Content="{Binding Nsz_ModeAuto}" />
@@ -983,6 +990,23 @@
                             </ComboBox>
                             <TextBlock Text="{Binding Nsz_BlockSize}" />
                             <ComboBox x:Name="CompressionBlockSetting" />
+                          </StackPanel>
+                        </Border>
+                        <Border Classes="overview-group">
+                          <StackPanel Spacing="8">
+                            <TextBlock Text="NXPress" FontWeight="Bold" />
+                            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4">
+                              <TextBox x:Name="NxPressPath" TextChanged="EnginePathChanged" />
+                              <Button Grid.Column="1" Content="…" Tag="NXPress" Click="BrowsePlugin" />
+                              <Button Grid.Column="2" Content="{Binding MenuItem_Open}" Tag="NXPress" Click="LaunchPlugin" />
+                            </Grid>
+                          </StackPanel>
+                        </Border>
+                        <Border Classes="overview-group">
+                          <StackPanel Spacing="8">
+                            <TextBlock Text="NSZ" FontWeight="Bold" />
+                            <TextBlock Text="NSZ CLI" />
+                            <TextBox x:Name="NszCliPath" TextChanged="EnginePathChanged" />
                             <TextBlock Text="NSZ GUI" />
                             <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4">
                               <TextBox x:Name="NszGuiPath" />
@@ -996,7 +1020,7 @@
                             <TextBlock Text="nscb_rust / NSCB Desktop" FontWeight="Bold" />
                             <TextBlock Text="nscb_rust (Backend)" />
                             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4">
-                              <TextBox x:Name="RustBackendPath" />
+                              <TextBox x:Name="RustBackendPath" TextChanged="EnginePathChanged" />
                               <Button Grid.Column="1" Content="…" Tag="Backend" Click="BrowsePlugin" />
                             </Grid>
                             <TextBlock Text="NSCB Desktop" />
@@ -1015,14 +1039,36 @@
                       <StackPanel Margin="16" Spacing="8">
                         <Border Classes="overview-group">
                           <StackPanel Spacing="8">
-                            <TextBlock Text="{Binding Package_Engine}" FontWeight="Bold" />
-                            <ComboBox x:Name="PackageEngineSetting" SelectedIndex="0">
-                              <ComboBoxItem Content="cxfcxf / nscb_rust" />
-                              <ComboBoxItem Content="Kronos / NSC_BUILDER" />
-                              <ComboBoxItem Content="cxfcxf / nscb_rust (Backup: Kronos / NSC_BUILDER)" />
-                              <ComboBoxItem Content="Kronos / NSC_BUILDER (Backup: cxfcxf / nscb_rust)" />
-                              <ComboBoxItem Content="NXPress" />
-                            </ComboBox>
+                            <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+                              <StackPanel Spacing="6">
+                                <TextBlock x:Name="PackagePrimaryEngineLabel" />
+                                <ComboBox x:Name="PackageEngineSetting" HorizontalAlignment="Stretch" SelectionChanged="PackageEngineChanged">
+                                  <ComboBoxItem Content="cxfcxf / nscb_rust" />
+                                  <ComboBoxItem Content="Kronos / NSC_BUILDER" />
+                                  <ComboBoxItem Content="NXPress" />
+                                  <ComboBoxItem x:Name="PackageNoPrimaryEngineOption" />
+                                </ComboBox>
+                              </StackPanel>
+                              <StackPanel Grid.Column="1" Spacing="6">
+                                <TextBlock x:Name="PackageBackupEngineLabel" />
+                                <ComboBox x:Name="PackageBackupEngineSetting" HorizontalAlignment="Stretch" SelectionChanged="PackageEngineChanged">
+                                  <ComboBoxItem x:Name="PackageNoBackupEngineOption" />
+                                  <ComboBoxItem Content="cxfcxf / nscb_rust" />
+                                  <ComboBoxItem Content="Kronos / NSC_BUILDER" />
+                                  <ComboBoxItem Content="NXPress" />
+                                </ComboBox>
+                              </StackPanel>
+                            </Grid>
+                          </StackPanel>
+                        </Border>
+                        <Border Classes="overview-group">
+                          <StackPanel Spacing="8">
+                            <TextBlock Text="NXPress" FontWeight="Bold" />
+                            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4">
+                              <TextBox Text="{Binding Text, ElementName=NxPressPath, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="{Binding PlaceholderText, ElementName=NxPressPath}" />
+                              <Button Grid.Column="1" Content="…" Tag="NXPress" Click="BrowsePlugin" />
+                              <Button Grid.Column="2" Content="{Binding MenuItem_Open}" Tag="NXPress" Click="LaunchPlugin" />
+                            </Grid>
                           </StackPanel>
                         </Border>
                         <Border Classes="overview-group">
@@ -1030,7 +1076,7 @@
                             <TextBlock Text="Kronos / NSC_BUILDER" FontWeight="Bold" />
                             <TextBlock Text="Kronos GUI" />
                             <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4">
-                              <TextBox x:Name="KronosGuiPath" />
+                              <TextBox x:Name="KronosGuiPath" TextChanged="EnginePathChanged" />
                               <Button Grid.Column="1" Content="…" Tag="Kronos" Click="BrowsePlugin" />
                               <Button Grid.Column="2" Content="{Binding MenuItem_Open}" Tag="Kronos" Click="LaunchPlugin" />
                             </Grid>
@@ -1041,12 +1087,12 @@
                             <TextBlock Text="nscb_rust / NSCB Desktop" FontWeight="Bold" />
                             <TextBlock Text="nscb_rust (Backend)" />
                             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4">
-                              <TextBox Text="{Binding Text, ElementName=RustBackendPath, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                              <TextBox Text="{Binding Text, ElementName=RustBackendPath, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="{Binding PlaceholderText, ElementName=RustBackendPath}" />
                               <Button Grid.Column="1" Content="…" Tag="Backend" Click="BrowsePlugin" />
                             </Grid>
                             <TextBlock Text="NSCB Desktop" />
                             <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4">
-                              <TextBox Text="{Binding Text, ElementName=RustDesktopPath, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                              <TextBox Text="{Binding Text, ElementName=RustDesktopPath, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="{Binding PlaceholderText, ElementName=RustDesktopPath}" />
                               <Button Grid.Column="1" Content="…" Tag="Rust" Click="BrowsePlugin" />
                               <Button Grid.Column="2" Content="{Binding MenuItem_Open}" Tag="Rust" Click="LaunchPlugin" />
                             </Grid>

@@ -29,7 +29,7 @@ public partial class MainWindow
 
         var rows = FilteredBatchRows().DistinctBy(row => row.Path).Where(row => !Emignatik.NxFileViewer.Services.Mtp.MtpDirectSource.IsDirect(row.Path)).Where(row => !row.HasError && row.RawFileType is "NSP" or "NSZ" or "XCI" or "XCZ").ToArray();
         rows = action switch { "Compress" => rows.Where(row => row.RawFileType is "NSP" or "XCI").ToArray(), "Decompress" => rows.Where(row => row.RawFileType is "NSZ" or "XCZ").ToArray(), "Split" => rows.Where(row => row.HasMultiplePackages).ToArray(), "Merge" when rows.Length < 2 => [], _ => rows };
-        if (_preferences.SharedSettings.PackageEngine == PackageEngine.NxPress)
+        if (_preferences.PackageEngines().FirstOrDefault(PackageEngine.None) == PackageEngine.NxPress)
             rows = action switch
             {
                 "Nsp" => rows.Where(row => row.RawFileType is "XCI" or "XCZ").ToArray(),
@@ -55,12 +55,10 @@ public partial class MainWindow
         var compression = action is "Compress" or "Decompress";
         var executable = PackageEnginePaths.ResolveRust(preferences.RustBackendPath ?? "");
         var kronos = ResolvePackageKronosDirectory(preferences);
-        var engines = PackageEngines(preferences.SharedSettings.PackageEngine);
+        var engines = preferences.PackageEngines();
         var engineAvailable = compression
-            ? preferences.CompressionEngine == 4 ? File.Exists(ManagedNxPress().Executable) :
-                (preferences.CompressionEngine != 1 && File.Exists(executable)) ||
-                (preferences.CompressionEngine != 0 && File.Exists(preferences.NszCliPath))
-            : engines.Any(engine => PackageEngineAvailable(engine, executable, kronos));
+            ? preferences.CompressionEngines().Any(engine => File.Exists(CompressionExecutable(engine, executable, preferences)))
+            : engines.Any(engine => PackageEngineAvailable(engine, executable, kronos, ResolveNxPressExecutable(preferences.NxPressPath)));
         if (!File.Exists(_keysPath) || !engineAvailable)
         {
             StatusText.Text = !File.Exists(_keysPath) ? _text.Nsz_KeysMissing : _text.Package_Missing;
@@ -212,9 +210,14 @@ public partial class MainWindow
                 if (!compression && package.Type is "NSZ" or "XCZ")
                 {
                     var folder = Path.Combine(job, "inputs", prepared.Count.ToString()); Directory.CreateDirectory(folder);
-                    var decompressionPreferences = preferences.SharedSettings.PackageEngine == PackageEngine.NxPress
-                        ? preferences with { CompressionEngine = 4 } : preferences;
-                    RunCompressionEngine(source, folder, executable, keys, NszOperation.Decompress, decompressionPreferences, progress, token, selectLogPlugin);
+                    var compressionEngines = preferences.CompressionEngines();
+                    var packageEngines = preferences.PackageEngines();
+                    if (packageEngines.FirstOrDefault(PackageEngine.None) == PackageEngine.NxPress)
+                        compressionEngines = [NszCompressionEngine.NxPress, .. compressionEngines.Where(engine => engine != NszCompressionEngine.NxPress)];
+                    else if (packageEngines.Contains(PackageEngine.NxPress) && !compressionEngines.Contains(NszCompressionEngine.NxPress))
+                        compressionEngines = [.. compressionEngines, NszCompressionEngine.NxPress];
+                    RunCompressionEngine(source, folder, executable, keys, NszOperation.Decompress, preferences, progress,
+                        token, selectLogPlugin, engines: compressionEngines);
                     input = Directory.GetFiles(folder).Single(); Verify(input, _text.Nsz_PhaseSource, before.Count, sources.Length);
                 }
                 prepared.Add(input);
@@ -227,14 +230,14 @@ public partial class MainWindow
             }
             else
             {
-                selectLogPlugin(preferences.SharedSettings.PackageEngine == PackageEngine.NxPress ? "NXPRESS" : "PACKAGE");
+                selectLogPlugin("PACKAGE");
                 var operation = action == "Merge" ? PackageOperation.Merge : action == "Split" ? PackageOperation.Split : PackageOperation.Convert;
                 var nxPressCardMerge = operation == PackageOperation.Merge &&
-                    preferences.SharedSettings.PackageEngine == PackageEngine.NxPress &&
+                    preferences.PackageEngines().FirstOrDefault(PackageEngine.None) == PackageEngine.NxPress &&
                     prepared.Any(path => Path.GetExtension(path).Equals(".xci", StringComparison.OrdinalIgnoreCase));
                 var type = targetType ?? (action == "Xci" || nxPressCardMerge ? "xci" : "nsp");
-                output = RunPackageEngines(preferences.SharedSettings.PackageEngine, operation, prepared, type,
-                    executable, kronos, keys, job, ValidateOutputs, progress, token, targetType != null);
+                output = RunPackageEngines(preferences.PackageEngines(), operation, prepared, type,
+                    executable, kronos, keys, job, ValidateOutputs, progress, token, targetType != null, selectLogPlugin, ResolveNxPressExecutable(preferences.NxPressPath));
             }
 
             void ValidateOutputs(string candidate)
@@ -302,46 +305,43 @@ public partial class MainWindow
 
     private void RunCompressionEngine(string source, string output, string executable, string keys, NszOperation operation,
         ViewerPreferences preferences, PackageProgress progress, CancellationToken token, Action<string> selectLogPlugin,
-        Action<string>? validateOutput = null)
+        Action<string>? validateOutput = null, NszCompressionEngine[]? engines = null)
     {
-        if (preferences.CompressionEngine == 4)
-        {
-            selectLogPlugin("NXPRESS");
-            var engine = ManagedNxPress().Executable;
-            if (!File.Exists(engine)) throw new FileNotFoundException("NXPress", engine);
-            var extension = (operation, Path.GetExtension(source).ToLowerInvariant()) switch
-            {
-                (NszOperation.Compress, ".xci") => ".xcz",
-                (NszOperation.Compress, _) => ".nsz",
-                (NszOperation.Decompress, ".xcz") => ".xci",
-                _ => ".nsp"
-            };
-            var args = NszCommandArguments.BuildArguments(source, output, keys, operation,
-                Math.Min(preferences.CompressionLevel, 19), (NszCompressionMode)preferences.CompressionMode);
-            RunNxPress(engine!, args, output, $"{operation} · {Path.GetFileName(source)}", progress, token);
-            var target = Path.Combine(output, Path.GetFileNameWithoutExtension(source) + extension);
-            if (!File.Exists(target) || Directory.GetFiles(output).Length != 1)
-                throw new InvalidDataException("Unexpected NXPress compression output.");
-            if (extension is ".xci" or ".xcz")
-                PreserveXciLayout(source, target, operation, progress, token);
-            validateOutput?.Invoke(output);
-            return;
-        }
-
-        RunCompressionAttempts(preferences.CompressionEngine, output, RunStage, validateOutput, selectLogPlugin,
+        RunCompressionAttempts(engines ?? preferences.CompressionEngines(), output, RunStage, validateOutput, selectLogPlugin,
             (plugin, fallback) =>
             {
                 progress(fallback);
                 QueuePluginLog("WARN", plugin, fallback);
             }, token);
 
-        void RunStage(bool useNsz, string attempt)
+        void RunStage(NszCompressionEngine selection, string attempt)
         {
-            var plugin = useNsz ? "NSZ" : "PACKAGE";
-            var engine = useNsz ? preferences.NszCliPath : executable;
+            var plugin = CompressionPlugin(selection);
+            var engine = CompressionExecutable(selection, executable, preferences);
             if (string.IsNullOrWhiteSpace(engine) || !File.Exists(engine))
                 throw new FileNotFoundException("Compression engine not installed.", engine);
 
+            if (selection == NszCompressionEngine.NxPress)
+            {
+                var extension = (operation, Path.GetExtension(source).ToLowerInvariant()) switch
+                {
+                    (NszOperation.Compress, ".xci") => ".xcz",
+                    (NszOperation.Compress, _) => ".nsz",
+                    (NszOperation.Decompress, ".xcz") => ".xci",
+                    _ => ".nsp"
+                };
+                var args = NszCommandArguments.BuildArguments(source, attempt, keys, operation,
+                    Math.Min(preferences.CompressionLevel, 19), (NszCompressionMode)preferences.CompressionMode);
+                RunNxPress(engine, args, attempt, $"{operation} · {Path.GetFileName(source)}", progress, token);
+                var target = Path.Combine(attempt, Path.GetFileNameWithoutExtension(source) + extension);
+                if (!File.Exists(target))
+                    throw new InvalidDataException("Unexpected NXPress compression output.");
+                if (extension is ".xci" or ".xcz")
+                    PreserveXciLayout(source, target, operation, progress, token);
+                return;
+            }
+
+            var useNsz = selection == NszCompressionEngine.Nsz;
             using (var alias = new NszInputAlias(source, attempt, keys, token))
             {
                 var args = useNsz
@@ -378,15 +378,36 @@ public partial class MainWindow
         }
     }
 
-    internal static void RunCompressionAttempts(int engineSelection, string output, Action<bool, string> runStage,
+    private static string? CompressionExecutable(NszCompressionEngine engine, string rust, ViewerPreferences preferences) =>
+        engine switch
+        {
+            NszCompressionEngine.Nsz => preferences.NszCliPath,
+            NszCompressionEngine.NxPress => ResolveNxPressExecutable(preferences.NxPressPath),
+            _ => rust
+        };
+
+    private static string CompressionPlugin(NszCompressionEngine engine) => engine switch
+    {
+        NszCompressionEngine.Nsz => "NSZ",
+        NszCompressionEngine.NxPress => "NXPRESS",
+        _ => "PACKAGE"
+    };
+
+    private static string CompressionEngineName(NszCompressionEngine engine) => engine switch
+    {
+        NszCompressionEngine.Nsz => "nicoboss/nsz",
+        NszCompressionEngine.NxPress => "NXPress",
+        _ => "nscb_rust"
+    };
+
+    internal static void RunCompressionAttempts(NszCompressionEngine[] attempts, string output, Action<NszCompressionEngine, string> runStage,
         Action<string>? validateOutput, Action<string> selectLogPlugin, Action<string, string> reportFallback, CancellationToken token)
     {
-        var primaryNsz = engineSelection is 1 or 3;
-        var attempts = engineSelection is 2 or 3 ? new[] { primaryNsz, !primaryNsz } : new[] { primaryNsz };
+        if (attempts.Length == 0) throw new InvalidDataException("No compression engine selected.");
         for (var index = 0; index < attempts.Length; index++)
         {
             token.ThrowIfCancellationRequested();
-            var plugin = attempts[index] ? "NSZ" : "PACKAGE";
+            var plugin = CompressionPlugin(attempts[index]);
             selectLogPlugin(plugin);
             var attempt = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(output))!, ".nxfv-engine-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(attempt);
@@ -401,9 +422,9 @@ public partial class MainWindow
                 return;
             }
             catch (Exception error) when (index + 1 < attempts.Length && !token.IsCancellationRequested &&
-                error is IOException or InvalidDataException or System.ComponentModel.Win32Exception)
+                error is IOException or InvalidDataException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or LibHac.Common.LibHacException or LibHac.NSZ.NczFormatException or ZstdSharp.ZstdException)
             {
-                reportFallback(plugin, error.Message + " · Backup: " + (attempts[index + 1] ? "nicoboss/nsz" : "nscb_rust"));
+                reportFallback(plugin, error.Message + " · Backup: " + CompressionEngineName(attempts[index + 1]));
             }
             finally { if (Directory.Exists(attempt)) Directory.Delete(attempt, true); }
         }

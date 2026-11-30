@@ -1,6 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+if [[ "$(id -u)" == 0 ]]; then
+    PUID="${PUID:-1654}"
+    PGID="${PGID:-1654}"
+    if ! [[ "$PUID" =~ ^[0-9]+$ && "$PGID" =~ ^[0-9]+$ ]]; then
+        echo "PUID and PGID must be numeric." >&2
+        exit 1
+    fi
+    chown -R "$PUID:$PGID" /opt/nxfileviewer/NxFileViewerFork-Daten /home/app
+    exec setpriv --reuid="$PUID" --regid="$PGID" --clear-groups "$0" "$@"
+fi
+
 children=()
 cleanup() {
     if (("${#children[@]}" > 0)); then
@@ -31,7 +42,21 @@ x11vnc -display "$DISPLAY" -rfbport 5900 -nopw -forever -shared &
 children+=("$!")
 websockify --web /usr/share/novnc 6080 127.0.0.1:5900 &
 children+=("$!")
-dotnet /opt/nxfileviewer/NxFileViewerFork.dll "$@" &
-viewer=$!
-children+=("$viewer")
-wait "$viewer"
+while true; do
+    dotnet /opt/nxfileviewer/NxFileViewerFork.dll "$@" &
+    viewer=$!
+    set +e
+    wait "$viewer"
+    set -e
+
+    set +e
+    xmessage -center -buttons "App starten:0,Container neu starten:75,Container herunterfahren:1" \
+        "NxFileViewer wurde geschlossen.\n\nApp starten startet nur den Viewer erneut.\nContainer neu starten startet Viewer, X11, VNC und noVNC erneut."
+    action=$?
+    set -e
+    case "$action" in
+        0) continue ;;
+        75) cleanup; exec "$0" "$@" ;;
+        *) exit 0 ;;
+    esac
+done

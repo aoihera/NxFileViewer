@@ -13,6 +13,39 @@ namespace Emignatik.NxFileViewer.Test.Views;
 public sealed class WorkspaceNavigationTest
 {
     [Fact]
+    public Task ManagedPluginPathIsAPlaceholderAndCustomPathIsEditable() =>
+        AvaloniaWorkspace.RunAsync(() =>
+        {
+            var root = System.IO.Path.Combine(ViewerDataDirectory.Root, "Plugins", "PackageEngines");
+            var directory = System.IO.Directory.CreateDirectory(
+                System.IO.Path.Combine(root, "Rust-" + Guid.NewGuid().ToString("N"))).FullName;
+            var executable = System.IO.Path.Combine(directory,
+                Emignatik.NxFileViewer.Services.PackageOperations.PackageEnginePaths.RustExecutableName);
+            System.IO.File.WriteAllText(executable, "");
+            Emignatik.NxFileViewer.Services.Updates.PluginVersionStorage.AtomicWrite(
+                System.IO.Path.Combine(directory, "installation.json"),
+                new Emignatik.NxFileViewer.Services.Updates.PluginInstallation(
+                    Emignatik.NxFileViewer.Services.ExternalSources.Current.RustPackageRepository, "1.0.0"));
+            new Emignatik.NxFileViewer.Services.Updates.PluginVersionStorage(root,
+                System.IO.Path.Combine(root, "Rust", "active.json")).Write(executable, null);
+
+            var window = new MainWindow();
+            try
+            {
+                var path = window.FindControl<TextBox>("RustBackendPath")!;
+                Assert.True(string.IsNullOrEmpty(path.Text));
+                Assert.Equal(executable, path.PlaceholderText);
+                path.Text = "custom executable";
+                Assert.Equal("custom executable", path.Text);
+                Click(window.FindControl<Button>("CancelSettingsButton")!);
+                Assert.True(string.IsNullOrEmpty(path.Text));
+                Assert.Equal(executable, path.PlaceholderText);
+            }
+            finally { window.Close(); }
+        }, TestContext.Current.CancellationToken);
+
+
+    [Fact]
     public Task NavigationRetainsInputsAndCancellingSettingsDiscardsOnlySettingsDraft() =>
         AvaloniaWorkspace.RunAsync(() =>
         {
@@ -44,6 +77,25 @@ public sealed class WorkspaceNavigationTest
                 Assert.Same(window.FindControl<TabItem>("NamingSettingsTab"), settingsPages.SelectedItem);
                 ClickNavigation(window.FindControl<TabItem>("HomeTab")!, "PluginsTab");
                 Assert.Same(window.FindControl<TabItem>("PluginsTab"), settingsPages.SelectedItem);
+                var compression = window.FindControl<ComboBox>("CompressionEngineSetting")!;
+                var compressionBackup = window.FindControl<ComboBox>("CompressionBackupEngineSetting")!;
+                var packages = window.FindControl<ComboBox>("PackageEngineSetting")!;
+                var packageBackup = window.FindControl<ComboBox>("PackageBackupEngineSetting")!;
+                compression.SelectedIndex = 0;
+                compressionBackup.SelectedIndex = 3;
+                packages.SelectedIndex = 2;
+                packageBackup.SelectedIndex = 1;
+                Assert.StartsWith("NXPress (", Assert.IsType<string>(Assert.IsType<ComboBoxItem>(compressionBackup.SelectedItem).Content));
+                Assert.StartsWith("NXPress (", Assert.IsType<string>(Assert.IsType<ComboBoxItem>(packages.SelectedItem).Content));
+                Assert.Equal(1, packageBackup.SelectedIndex);
+                compression.SelectedIndex = 2;
+                Assert.Equal(0, compressionBackup.SelectedIndex);
+                compression.SelectedIndex = 3;
+                packages.SelectedIndex = 3;
+                Assert.Equal(Assert.IsType<ComboBoxItem>(compressionBackup.SelectedItem).Content,
+                    Assert.IsType<ComboBoxItem>(compression.SelectedItem).Content);
+                Assert.Equal(1, packageBackup.SelectedIndex);
+
                 level.Text = "7";
                 ClickNavigation(window.FindControl<TabItem>("HomeTab")!, "BatchTab");
                 Assert.Same(batchContent, batch.Content);

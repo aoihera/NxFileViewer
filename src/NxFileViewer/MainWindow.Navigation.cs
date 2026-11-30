@@ -74,9 +74,9 @@ public partial class MainWindow
         HomeNandLaunch.IsVisible = _preferences.NandDirectStart;
         HomeRustLaunch.IsVisible = _preferences.RustDirectStart;
         HomeNandLaunch.IsEnabled = File.Exists(_preferences.NandGuiPath);
-        HomeNszLaunch.IsEnabled = File.Exists(NszGuiPath.Text);
-        HomeRustLaunch.IsEnabled = File.Exists(RustDesktopPath.Text) && File.Exists(RustBackendPath.Text);
-        HomeKronosLaunch.IsVisible = _preferences.KronosDirectStart && File.Exists(KronosGuiPath.Text);
+        HomeNszLaunch.IsEnabled = File.Exists(EffectivePluginPath(NszGuiPath));
+        HomeRustLaunch.IsEnabled = File.Exists(EffectivePluginPath(RustDesktopPath)) && File.Exists(EffectivePluginPath(RustBackendPath));
+        HomeKronosLaunch.IsVisible = _preferences.KronosDirectStart && File.Exists(EffectivePluginPath(KronosGuiPath));
         HomePluginPanel.IsVisible = HomeNandLaunch.IsVisible || HomeNszLaunch.IsVisible ||
             HomeRustLaunch.IsVisible || HomeKronosLaunch.IsVisible;
         FileCloseButton.IsEnabled = _openedPath != null;

@@ -264,7 +264,7 @@ public partial class MainWindow
         {
             menu.Items.Add(new Separator());
             var combined = packages.Where(row => row.HasMultiplePackages).ToArray();
-            if (_preferences.SharedSettings.PackageEngine == Emignatik.NxFileViewer.Settings.PackageEngine.NxPress)
+            if (_preferences.PackageEngines().FirstOrDefault(Emignatik.NxFileViewer.Settings.PackageEngine.None) == Emignatik.NxFileViewer.Settings.PackageEngine.NxPress)
             {
                 AddPackageAction(_text.Package_ConvertNsp, "Nsp", packages.Where(row => row.RawFileType is "XCI" or "XCZ").ToArray());
                 AddPackageAction(_text.Package_ConvertXci, "Xci", packages.Where(row => row.RawFileType is "NSP" or "NSZ").ToArray());
