@@ -38,7 +38,7 @@ internal static partial class UsageStatisticsService
             }
             var participant = SupportIdentityClient.Participant();
             var buildVersion = BuildVersion;
-            var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NxFileViewerFork");
+            var directory = Path.Combine(global::NxFileViewer.Avalonia.ViewerDataDirectory.Root, "UsageStatistics");
             var day = DateTime.UtcNow.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
             var endpoint = new Uri(report, "usage.php").AbsoluteUri;
             var environment = SessionEnvironment.Capture();

@@ -70,7 +70,7 @@ public partial class MainWindow
             try { _preferences.Save(); } catch (System.Exception ex) when (ex is IOException or System.UnauthorizedAccessException) { SettingsStatus.Text = ex.Message; }
         }
         if (!_closed) await Emignatik.NxFileViewer.Services.UsageStatisticsService.SendStartupAsync(settings,
-            message => LogSession("WARN", message));
+            message => LogSession("DEBUG", message));
     }
     private async void OpenFeedback(object? sender, RoutedEventArgs e)
     {

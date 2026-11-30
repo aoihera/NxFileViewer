@@ -19,6 +19,7 @@ foreach ($location in (@($config.FirmwareHashes) + $titleSources)) {
  }
 }
 foreach ($repository in @($config.NszRepository,$config.NandRepository,$config.ExplorerRepository,$config.RustPackageRepository,$config.KronosPackageRepository,$config.RustDesktopRepository)) { Assert-Repository $repository }
+if ($config.PSObject.Properties.Name -contains 'NxPressRepository') { Assert-Repository $config.NxPressRepository }
 if ($null -ne $config.ProjectRepository) { Assert-Repository $config.ProjectRepository }
 function Assert-PluginAsset([object]$asset, [string]$placeholder = '') {
  if ($asset -isnot [string] -or $asset.Length -gt 200) { throw 'Expected a plugin asset filename.' }
@@ -28,8 +29,8 @@ function Assert-PluginAsset([object]$asset, [string]$placeholder = '') {
 if ($config.PSObject.Properties.Name -contains 'PluginPlatforms') {
  if ($config.PluginPlatforms -isnot [pscustomobject]) { throw 'Expected plugin platform mappings.' }
  foreach ($plugin in $config.PluginPlatforms.PSObject.Properties) {
-  if ($plugin.Name -cnotin @('Nsz','Nand','Rust','Desktop','Kronos') -or $plugin.Value -isnot [pscustomobject]) { throw 'Invalid plugin platform mapping.' }
-  $placeholder = switch -CaseSensitive ($plugin.Name) { 'Nand' {'{tag}'} 'Kronos' {'{version}'} default {''} }
+  if ($plugin.Name -cnotin @('Nsz','Nand','Rust','Desktop','Kronos','NxPress') -or $plugin.Value -isnot [pscustomobject]) { throw 'Invalid plugin platform mapping.' }
+  $placeholder = switch -CaseSensitive ($plugin.Name) { 'Nand' {'{tag}'} 'NxPress' {'{tag}'} 'Kronos' {'{version}'} default {''} }
   foreach ($runtime in $plugin.Value.PSObject.Properties) {
    if ($runtime.Name -cnotmatch '\A(?:win|linux|osx)-(?:x86|x64|arm|arm64)\z' -or $runtime.Value -isnot [pscustomobject] -or
        ($plugin.Name -in @('Nand','Kronos') -and $runtime.Name -cnotlike 'win-*')) { throw 'Invalid runtime for plugin.' }
