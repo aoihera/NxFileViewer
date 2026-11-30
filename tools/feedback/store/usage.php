@@ -67,5 +67,5 @@ function usageModeLabel(?string $type,?int $enabled): string {
     return $kind.' · '.($enabled===null?webT('Einstellung unbekannt'):($enabled?webT('Systemberichte aktiviert (7 Tage)'):webT('Nur Standardreport')));
 }
 function usageProgramDeliveryLabel(?string $delivery): string {
-    return in_array($delivery, ['exe', 'bin', 'appimage', 'app'], true) ? $delivery : webT('Unbekannt');
+    return in_array($delivery, ['exe', 'bin', 'appimage', 'app', 'docker'], true) ? $delivery : webT('Unbekannt');
 }

@@ -29,7 +29,7 @@ env:
     macOS app without-net
     macOS dmg with-net
     macOS dmg without-net
-    compatibility win40
+    ## compatibility win40
     compatibility wpf41
     compatibility avalonia-beta1
   PRERELEASE_TARGETS: |
@@ -53,7 +53,7 @@ env:
     macOS app without-net
     macOS dmg with-net
     macOS dmg without-net
-    compatibility win40
+    ## compatibility win40
     compatibility wpf41
     compatibility avalonia-beta1
 

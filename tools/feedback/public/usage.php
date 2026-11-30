@@ -42,7 +42,7 @@ try {
         $values[] = $value;
     }
     $delivery = $environment['programDelivery'] ?? 'unknown';
-    if (!in_array($delivery, ['exe', 'bin', 'appimage', 'app', 'unknown'], true))
+    if (!in_array($delivery, ['exe', 'bin', 'appimage', 'app', 'docker', 'unknown'], true))
         usageReply(['error' => 'programDelivery'], 400);
     $config = require dirname(__DIR__) . '/store/config.php';
     require_once dirname(__DIR__) . '/store/database.php';

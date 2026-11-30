@@ -36,13 +36,17 @@ internal static class SessionEnvironment
         return new EnvironmentDetails(platform, os, RuntimeInformation.ProcessArchitecture.ToString(),
             RuntimeInformation.OSArchitecture.ToString(), ui, distribution,
             RuntimeInformation.FrameworkDescription, RuntimeInformation.RuntimeIdentifier,
-            GetProgramDelivery(platform, Environment.ProcessPath, Environment.GetEnvironmentVariable("APPIMAGE")));
+            GetProgramDelivery(platform, Environment.ProcessPath, Environment.GetEnvironmentVariable("APPIMAGE"), IsDockerContainer()));
     }
 
-    internal static string GetProgramDelivery(string platform, string? executablePath, string? appImage)
+    internal static string GetProgramDelivery(string platform, string? executablePath, string? appImage, bool isDockerContainer = false)
     {
         if (platform == "Windows") return "exe";
-        if (platform == "Linux") return string.IsNullOrEmpty(appImage) ? "bin" : "appimage";
+        if (platform == "Linux")
+        {
+            if (isDockerContainer) return "docker";
+            return string.IsNullOrEmpty(appImage) ? "bin" : "appimage";
+        }
         if (platform != "macOS" || executablePath == null) return "unknown";
 
         var macOs = Path.GetDirectoryName(executablePath);
@@ -51,6 +55,10 @@ internal static class SessionEnvironment
         return Path.GetFileName(macOs) == "MacOS" && Path.GetFileName(contents) == "Contents" &&
             bundle?.EndsWith(".app", StringComparison.OrdinalIgnoreCase) == true ? "app" : "bin";
     }
+
+    private static bool IsDockerContainer() =>
+        string.Equals(Environment.GetEnvironmentVariable("NXFV_CONTAINER"), "docker", StringComparison.OrdinalIgnoreCase) ||
+        File.Exists("/.dockerenv");
 
     internal static string Describe()
     {

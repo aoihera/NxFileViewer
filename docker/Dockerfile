@@ -12,10 +12,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /opt/nxfileviewer
 COPY --from=build /publish/ ./
 COPY docker/start-novnc.sh /usr/local/bin/start-novnc
+COPY docker/index.html /usr/share/novnc/index.html
 RUN sed -i 's/\r$//' /usr/local/bin/start-novnc \
     && chmod 755 /usr/local/bin/start-novnc \
     && install -d -o app -g app NxFileViewerFork-Daten /home/app/.switch /games
-ENV HOME=/home/app DISPLAY=:99
+ENV HOME=/home/app DISPLAY=:99 NXFV_CONTAINER=docker
 USER app
-EXPOSE 6080
+EXPOSE 5900 6080
 ENTRYPOINT ["/usr/local/bin/start-novnc"]

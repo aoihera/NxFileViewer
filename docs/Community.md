@@ -71,8 +71,9 @@ not change either identity.
 
 The first-start explanation appears when no valid choice is saved. It describes
 which system details are collected for compatibility testing and update planning.
-The statistics show which operating systems, architectures, .NET runtimes and
-app versions are in use. The app does not track time spent using it. The initial
+The statistics show which operating systems, architectures, .NET runtimes, app
+versions and delivery types are in use. Docker runs are counted as `docker`.
+The app does not track time spent using it. The initial
 dialog waits for an explicit **Enable** or **Disable** response, without a timer.
 Closing or pressing Esc does not select an answer. Once a choice is saved, the
 dialog does not appear again, including after updates. The optional report setting

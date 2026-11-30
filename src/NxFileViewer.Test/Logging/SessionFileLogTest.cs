@@ -24,6 +24,12 @@ public sealed class SessionFileLogTest : IDisposable
     }
 
     [Fact]
+    public void DockerContainerUsesDockerProgramDelivery()
+    {
+        Assert.Equal("docker", SessionEnvironment.GetProgramDelivery("Linux", "/opt/NxFileViewerFork", null, true));
+    }
+
+    [Fact]
     public void SevenLaunchesRetainFiveSessionsAndLeaveUnrelatedFiles()
     {
         Directory.CreateDirectory(_root);
