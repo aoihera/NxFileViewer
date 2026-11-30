@@ -20,8 +20,9 @@ cp /pfad/zu/NxFileViewer/docker/.env.example .env
 docker compose up -d --pull always
 ```
 
-Die Vorlage hält Einstellungen und Schlüssel in den Docker-Volumes `viewer-data`
-und `viewer-home`. Der Spieleordner wird unter `/games` schreibgeschützt
+Die Vorlage hält Einstellungen und die Support-ID im Docker-Volume `viewer-data`.
+`viewer-home` bewahrt bei Bedarf Schlüssel und weitere Benutzerdateien. Der
+Spieleordner wird unter `/games` schreibgeschützt
 eingebunden. Für Umbenennungen entferne in `compose.yaml` das Suffix `:ro` und
 gib dem Containerbenutzer Schreibrechte auf dem Host. Für einen Prerelease
 setze `NXFV_IMAGE_TAG` in `.env` auf dessen Git-Tag.

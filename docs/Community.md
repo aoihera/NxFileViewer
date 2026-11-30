@@ -82,8 +82,9 @@ When system reports are enabled, an additional report is sent at the first start
 after seven days. Changing the option is reflected in the next report. Failed
 reports are retried on a subsequent startup; reporting does not prevent startup.
 Windows uses its existing installation identity, Linux uses its machine ID and a
-persistent user identity is available as a fallback (also for macOS). Only a hash
-is transmitted. The stable identity links reports to the same Support ID.
+persistent user identity is available as a fallback (also for macOS). Docker uses
+the persistent identity from its `viewer-data` volume. Only a hash is transmitted.
+The stable identity links reports to the same Support ID.
 Names, file paths/content and session logs are not part of statistics. New issue
 submissions contain the participant identity instead of repeating system details;
 the admin archive shows the latest system record linked through that Support ID.

@@ -49,6 +49,16 @@ public class SupportIdentityClientTest
     }
 
     [Fact]
+    public void DockerIdentityUsesThePersistentUserIdentity()
+    {
+        var first = SupportIdentityClient.DockerParticipant(() => "persistent-fixture");
+        var second = SupportIdentityClient.DockerParticipant(() => "persistent-fixture");
+
+        Assert.Equal(first, second);
+        Assert.NotEqual(SupportIdentityClient.LinuxParticipant(_ => "0123456789abcdef0123456789abcdef", () => "persistent-fixture"), first);
+    }
+
+    [Fact]
     public void MacIdentityIsStableAcrossRestartsAndUsesCreatedUserDirectory()
     {
         var profile = System.IO.Path.Combine(System.IO.Path.GetTempPath(),"mac-identity-test-"+System.Guid.NewGuid().ToString("N"));

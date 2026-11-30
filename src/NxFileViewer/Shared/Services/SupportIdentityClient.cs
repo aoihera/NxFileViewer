@@ -19,7 +19,8 @@ public static class SupportIdentityClient
 
     public static string Participant()
     {
-        if (OperatingSystem.IsLinux()) return LinuxParticipant(File.ReadAllText, PersistentUserIdentity);
+        if (OperatingSystem.IsLinux())
+            return IsDockerContainer() ? DockerParticipant(PersistentDockerIdentity) : LinuxParticipant(File.ReadAllText, PersistentUserIdentity);
         if (OperatingSystem.IsMacOS()) return MacParticipant(PersistentUserIdentity);
         if (!OperatingSystem.IsWindows()) return HashIdentity("Unix.User", PersistentUserIdentity());
         try
@@ -51,6 +52,20 @@ public static class SupportIdentityClient
             catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
         }
         return HashIdentity("Linux.User", fallback());
+    }
+
+    internal static string DockerParticipant(Func<string> identity) => HashIdentity("Linux.Docker.User", identity());
+
+    private static bool IsDockerContainer() =>
+        string.Equals(Environment.GetEnvironmentVariable("NXFV_CONTAINER"), "docker", StringComparison.OrdinalIgnoreCase) ||
+        File.Exists("/.dockerenv");
+
+    private static string PersistentDockerIdentity()
+    {
+        var dataDirectory = Environment.GetEnvironmentVariable("NXFV_DATA_DIRECTORY");
+        if (!string.IsNullOrWhiteSpace(dataDirectory) && Path.IsPathFullyQualified(dataDirectory))
+            return PersistentUserIdentity(Path.Combine(dataDirectory, "SupportIdentity"));
+        return PersistentUserIdentity();
     }
 
     private static string HashIdentity(string platform, string value) =>

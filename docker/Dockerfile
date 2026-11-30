@@ -16,7 +16,7 @@ COPY docker/index.html /usr/share/novnc/index.html
 RUN sed -i 's/\r$//' /usr/local/bin/start-novnc \
     && chmod 755 /usr/local/bin/start-novnc \
     && install -d -o app -g app NxFileViewerFork-Daten /home/app/.switch /games
-ENV HOME=/home/app DISPLAY=:99 NXFV_CONTAINER=docker
+ENV HOME=/home/app DISPLAY=:99 NXFV_CONTAINER=docker NXFV_DATA_DIRECTORY=/opt/nxfileviewer/NxFileViewerFork-Daten
 USER app
 EXPOSE 5900 6080
 ENTRYPOINT ["/usr/local/bin/start-novnc"]

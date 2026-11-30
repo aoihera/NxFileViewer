@@ -93,7 +93,7 @@ try {
 <td><?= supportIdEscape($row['display_name']) ?></td><td><?= gmdate('Y-m-d H:i:s',(int)$row['created_at']) ?></td><td><?= gmdate('Y-m-d H:i:s',(int)$row['updated_at']) ?></td>
 <td><?= (int)$row['issue_count'] ?></td>
 <td><?=supportIdEscape(usageModeLabel($row['report_type'],$row['system_reports_enabled']===null?null:(int)$row['system_reports_enabled']))?><br><?php if ($row['last_seen'] === null): ?><?=webT('Noch keine Meldung')?><?php else: ?><?= (int)$row['last_seen'] >= $cutoff ? strtr(webT('Meldung in {days} Tagen'),['{days}'=>(string)$days]) : webT('Keine aktuelle Meldung') ?><br><?= gmdate('Y-m-d H:i:s',(int)$row['last_seen']) ?> UTC<?php endif ?></td>
-<td><?= supportIdEscape(implode(' · ',array_filter([$row['version'],$row['platform'],$row['process_architecture'],$row['ui_framework'],$row['os_description'],$row['distribution'],$row['runtime_version']],fn($s)=>$s!==null && $s!==''))) ?></td>
+<td><?= supportIdEscape(implode(' · ',array_filter([$row['version'],$row['platform'],$row['process_architecture'],$row['ui_framework'],$row['os_description'],usageProgramDeliveryLabel($row['program_delivery']),$row['distribution'],$row['runtime_version']],fn($s)=>$s!==null && $s!==''))) ?></td>
 <td data-sort-value="<?= (int)$row['is_test'] ?>">
 <?php if ($row['is_test']): ?><strong><?=webT('Meine Test-ID')?></strong><?php endif ?>
 <form method="post" action="/admin/support/ids?<?=supportIdEscape(http_build_query($query))?>">
