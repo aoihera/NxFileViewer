@@ -32,5 +32,6 @@ children+=("$!")
 websockify --web /usr/share/novnc 6080 127.0.0.1:5900 &
 children+=("$!")
 dotnet /opt/nxfileviewer/NxFileViewerFork.dll "$@" &
-children+=("$!")
-wait -n "${children[@]}"
+viewer=$!
+children+=("$viewer")
+wait "$viewer"
