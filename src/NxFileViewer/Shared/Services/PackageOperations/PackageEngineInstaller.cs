@@ -95,6 +95,91 @@ public sealed class PackageEngineInstaller(HttpClient? httpClient = null, string
             throw;
         }
     }
+    internal async Task<string> InstallNxPressAsync(string? current, IProgressReporter progress, CancellationToken token)
+    {
+        var package = ExternalSources.PluginPackage("NxPress")
+            ?? throw new PlatformNotSupportedException("No NXPress download for this platform.");
+        var repository = ExternalSources.Current.NxPressRepository;
+        var response = await GitHubUpdateRequests.For(httpClient).GetAsync(ExternalSources.ReleaseApi(repository), false, token).ConfigureAwait(false);
+        using var json = JsonDocument.Parse(response.Body);
+        var release = json.RootElement;
+        var tag = release.GetProperty("tag_name").GetString() ?? "";
+        if (!ViewerVersion.TryParse(tag, out var latest) || release.GetProperty("draft").GetBoolean() ||
+            release.GetProperty("prerelease").GetBoolean())
+            throw new InvalidDataException("Expected a stable NXPress release.");
+
+        var root = Path.GetFullPath(rootDirectory ?? throw new InvalidOperationException("NXPress plugin directory missing."));
+        if (File.Exists(current) && PluginVersionStorage.Metadata(Path.GetDirectoryName(current)!) is { } metadata &&
+            metadata.Repository == repository && ViewerVersion.TryParse(metadata.Version ?? "", out var installed) && installed.CompareTo(latest) >= 0)
+        {
+            new PluginVersionStorage(root, Path.Combine(root, "active.json")).VerifyExecutable(current);
+            return current;
+        }
+
+        var name = package.Asset.Replace("{tag}", tag, StringComparison.Ordinal);
+        var candidates = release.GetProperty("assets").EnumerateArray()
+            .Where(item => item.GetProperty("name").GetString() == name).ToArray();
+        if (candidates.Length != 1) throw new InvalidDataException("No unambiguous NXPress release asset.");
+        var asset = candidates[0];
+        var url = new Uri(asset.GetProperty("browser_download_url").GetString()!);
+        if (url.Scheme != "https" || url.Host != "github.com" ||
+            url.AbsolutePath != ExternalSources.ReleaseDownloadPrefix(repository) + tag + "/" + name)
+            throw new InvalidDataException("Unexpected NXPress download URL.");
+        var digest = asset.GetProperty("digest").GetString();
+        if (digest == null || !digest.StartsWith("sha256:", StringComparison.Ordinal) || digest.Length != 71 ||
+            digest[7..].Any(c => !Uri.IsHexDigit(c)))
+            throw new InvalidDataException("NXPress release asset has no valid SHA-256 digest.");
+
+        var directory = Path.Combine(root, "version-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            progress.SetMode(true);
+            progress.SetText(LocalizationManager.Instance.Current.Keys.Update_Downloading);
+            var executable = Path.Combine(directory, OperatingSystem.IsWindows() ? "nxpress.exe" : "nxpress");
+            var downloaded = OperatingSystem.IsWindows() ? executable : Path.Combine(directory, "nxpress.tar.gz");
+            await Download(url.AbsoluteUri, downloaded, digest[7..], progress, token).ConfigureAwait(false);
+            if (!OperatingSystem.IsWindows())
+            {
+                await ExtractNxPressAsync(downloaded, executable, token).ConfigureAwait(false);
+                File.Delete(downloaded);
+                File.SetUnixFileMode(executable, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+            Run(executable, ["--version"], directory, token);
+            await using var program = File.OpenRead(executable);
+            var hash = Convert.ToHexString(await SHA256.HashDataAsync(program, token).ConfigureAwait(false));
+            PluginVersionStorage.AtomicWrite(Path.Combine(directory, "installation.json"),
+                new PluginInstallation(repository, tag, SourceAssetName: name, SourceDigest: digest, ExecutableDigest: hash));
+            return executable;
+        }
+        catch
+        {
+            try { Directory.Delete(directory, recursive: true); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+            throw;
+        }
+        finally { progress.SetMode(false); }
+    }
+
+    private static async Task ExtractNxPressAsync(string archive, string executable, CancellationToken token)
+    {
+        var expected = OperatingSystem.IsMacOS() ? "NXPress.app/Contents/MacOS/nxpress" : "NXPress/nxpress";
+        using var input = File.OpenRead(archive);
+        using var gzip = new GZipStream(input, CompressionMode.Decompress);
+        using var tar = new System.Formats.Tar.TarReader(gzip);
+        while (await tar.GetNextEntryAsync(cancellationToken: token).ConfigureAwait(false) is { } entry)
+        {
+            if (entry.Name != expected) continue;
+            if (entry.EntryType is not (System.Formats.Tar.TarEntryType.RegularFile or System.Formats.Tar.TarEntryType.V7RegularFile) ||
+                entry.DataStream is not { } data || entry.Length is <= 0 or > 134217728)
+                throw new InvalidDataException("Invalid NXPress binary in release archive.");
+            await using var output = new FileStream(executable, FileMode.CreateNew);
+            await data.CopyToAsync(output, token).ConfigureAwait(false);
+            return;
+        }
+        throw new InvalidDataException("NXPress binary missing from release archive.");
+    }
+
     private async Task<string> InstallRust(string directory, string assetName, IProgressReporter progress, CancellationToken token)
     {
         var repository = ExternalSources.Current.RustPackageRepository;

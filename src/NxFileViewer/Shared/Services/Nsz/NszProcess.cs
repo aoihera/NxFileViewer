@@ -11,7 +11,7 @@ namespace Emignatik.NxFileViewer.Services.Nsz;
 public static class NszProcess
 {
     public static string Run(string executable, IEnumerable<string> arguments, string workingDirectory,
-        CancellationToken cancellationToken, Action<NszProgressUpdate>? onProgress = null, Action<string>? onDiagnostic = null)
+        CancellationToken cancellationToken, Action<NszProgressUpdate>? onProgress = null, Action<string>? onDiagnostic = null, string toolName = "NSZ")
     {
         cancellationToken.ThrowIfCancellationRequested();
         using var temporary = new NszTemporaryDirectory();
@@ -65,8 +65,8 @@ public static class NszProcess
             if (process.ExitCode != 0)
             {
                 // Classify only a known bootloader failure. Raw output can contain key values.
-                var message = "NSZ exit code: " + process.ExitCode;
-                if (stderr.Result.Contains("Failed to load Python DLL", StringComparison.OrdinalIgnoreCase) &&
+                var message = $"{toolName} exit code: {process.ExitCode}";
+                if (toolName == "NSZ" && stderr.Result.Contains("Failed to load Python DLL", StringComparison.OrdinalIgnoreCase) &&
                     stderr.Result.Contains("[PYI-", StringComparison.Ordinal))
                     throw new NszRuntimeStartupException(message + ". " + LocalizationManager.Instance.Current.Keys.Nsz_PythonRuntimeFailed);
                 throw new IOException(message);

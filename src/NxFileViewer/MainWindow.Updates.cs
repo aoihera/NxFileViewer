@@ -301,6 +301,7 @@ public partial class MainWindow
                 (Name: ApplicationUpdateName, Repository: ApplicationUpdateRepository(), Path: Environment.ProcessPath, IsApplication: true),
                 (Name: "NxNandManager", Repository: config.NandRepository, Path: NandGuiPath.Text, IsApplication: false),
                 (Name: "nicoboss/nsz", Repository: config.NszRepository, Path: NszCliPath.Text, IsApplication: false),
+                (Name: "NXPress", Repository: config.NxPressRepository, Path: ManagedNxPress().Executable, IsApplication: false),
                 (Name: "nscb_rust", Repository: config.RustPackageRepository, Path: RustBackendPath.Text, IsApplication: false),
                 (Name: "NSCB Desktop", Repository: config.RustDesktopRepository, Path: RustDesktopPath.Text, IsApplication: false)
             };

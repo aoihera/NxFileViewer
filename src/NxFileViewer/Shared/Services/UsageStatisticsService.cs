@@ -26,12 +26,16 @@ internal static partial class UsageStatisticsService
         .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
         ?? typeof(UsageStatisticsService).Assembly.GetName().Version?.ToString() ?? "unknown";
 
-    internal static async Task SendStartupAsync(Settings.IAppSettings settings)
+    internal static async Task SendStartupAsync(Settings.IAppSettings settings, Action<string>? reportIssue = null)
     {
         try
         {
             var report = CommunityPollService.Endpoint(settings.ReportEndpoint);
-            if (report is null) return;
+            if (report is null)
+            {
+                reportIssue?.Invoke("Usage statistics were not sent because the report endpoint is invalid.");
+                return;
+            }
             var participant = SupportIdentityClient.Participant();
             var buildVersion = BuildVersion;
             var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NxFileViewerFork");
@@ -53,6 +57,7 @@ internal static partial class UsageStatisticsService
                                       OperationCanceledException or JsonException or System.Security.SecurityException)
         {
             // Reporting must never interrupt application startup.
+            reportIssue?.Invoke("Usage statistics report failed: " + error.Message);
         }
     }
 

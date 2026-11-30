@@ -213,5 +213,6 @@ public partial class MainWindow
         FileDecompressButton.IsVisible = supported && _overviewPackage?.Type is "NSZ" or "XCZ";
         FileCompressButton.IsEnabled = FileCompressButton.IsVisible && _batchCancellation == null;
         FileDecompressButton.IsEnabled = FileDecompressButton.IsVisible && _batchCancellation == null;
+        RefreshNupTools();
     }
 }

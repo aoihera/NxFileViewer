@@ -15,7 +15,7 @@ public partial class MainWindow
         PluginGeneralHost.Children.Clear(); _pluginLogEditors.Clear(); _outputEditors.Clear();
         var logs = new StackPanel { Spacing = 4, Margin = new global::Avalonia.Thickness(8) };
         logs.Children.Add(WithSettingsTip(new TextBlock { Text = _text.PluginLog_Title, FontWeight = global::Avalonia.Media.FontWeight.Bold }, _text.PluginLog_Tip));
-        foreach (var (key, label) in new[] { ("NSZ", "nicoboss/nsz"), ("NAND", "NxNandManager"), ("MTP", "MTP"), ("PACKAGE", "NSC_BUILDER / nscb_rust") })
+        foreach (var (key, label) in new[] { ("NSZ", "nicoboss/nsz"), ("NAND", "NxNandManager"), ("NXPRESS", "NXPress"), ("MTP", "MTP"), ("PACKAGE", "NSC_BUILDER / nscb_rust") })
         {
             logs.Children.Add(new TextBlock { Text = label }); var choice = new ComboBox { HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Stretch };
             foreach (var level in new[] { "", "TRACE", "DEBUG", "INFO", "WARN", "ERROR", "CRITICAL", "OFF" }) choice.Items.Add(new ComboBoxItem { Tag = level, Content = level == "" ? _text.PluginLog_Inherit : level == "OFF" ? _text.PluginLog_Off : level });

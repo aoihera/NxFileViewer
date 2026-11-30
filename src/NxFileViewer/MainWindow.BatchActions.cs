@@ -263,15 +263,30 @@ public partial class MainWindow
         if (_preferences.PackageOperationsActive && packages.Length > 0)
         {
             menu.Items.Add(new Separator());
-            AddPackageAction(_text.Package_ConvertNsp, "Nsp", packages);
-            AddPackageAction(_text.Package_ConvertXci, "Xci", packages);
             var combined = packages.Where(row => row.HasMultiplePackages).ToArray();
-            AddPackageAction(_text.Package_Split, "Split", combined, "nsp");
-            AddPackageAction(_text.Package_SplitXci, "Split", combined, "xci");
-            if (packages.Length > 1)
+            if (_preferences.SharedSettings.PackageEngine == Emignatik.NxFileViewer.Settings.PackageEngine.NxPress)
             {
-                AddPackageAction(_text.Package_MergeNsp, "Merge", packages, "nsp");
-                AddPackageAction(_text.Package_MergeXci, "Merge", packages, "xci");
+                AddPackageAction(_text.Package_ConvertNsp, "Nsp", packages.Where(row => row.RawFileType is "XCI" or "XCZ").ToArray());
+                AddPackageAction(_text.Package_ConvertXci, "Xci", packages.Where(row => row.RawFileType is "NSP" or "NSZ").ToArray());
+                AddPackageAction(NxPressText("Split contents (NXPress)", "Inhalte aufteilen (NXPress)",
+                    "Scinder le contenu (NXPress)", "Dividir contenido (NXPress)"), "Split", combined);
+                if (packages.Length > 1)
+                {
+                    var card = packages.Any(row => row.RawFileType is "XCI" or "XCZ");
+                    AddPackageAction(card ? _text.Package_MergeXci : _text.Package_MergeNsp, "Merge", packages, card ? "xci" : "nsp");
+                }
+            }
+            else
+            {
+                AddPackageAction(_text.Package_ConvertNsp, "Nsp", packages);
+                AddPackageAction(_text.Package_ConvertXci, "Xci", packages);
+                AddPackageAction(_text.Package_Split, "Split", combined, "nsp");
+                AddPackageAction(_text.Package_SplitXci, "Split", combined, "xci");
+                if (packages.Length > 1)
+                {
+                    AddPackageAction(_text.Package_MergeNsp, "Merge", packages, "nsp");
+                    AddPackageAction(_text.Package_MergeXci, "Merge", packages, "xci");
+                }
             }
         }
 

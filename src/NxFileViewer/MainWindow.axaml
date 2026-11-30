@@ -198,6 +198,16 @@
             <Button x:Name="VerifyFileCancelButton" IsEnabled="False" IsVisible="False" Content="{Binding CancelAction}" Click="CancelFileVerification" Margin="0,0,8,0" />
             <Button x:Name="FileCompressButton" IsEnabled="False" Content="{Binding Nsz_Compress}" Tag="Compress" Click="RunOpenedPackageAction" Margin="0,0,8,0" />
             <Button x:Name="FileDecompressButton" IsEnabled="False" Content="{Binding Nsz_Decompress}" Tag="Decompress" Click="RunOpenedPackageAction" Margin="0,0,8,0" />
+            <Button x:Name="NupToolsButton" IsVisible="False" Content="NUP" Margin="0,0,8,0">
+              <Button.Flyout>
+                <MenuFlyout>
+                  <MenuItem x:Name="PackNupMenu" Click="PackNupClicked" />
+                  <MenuItem x:Name="UnpackNupMenu" Click="UnpackNupClicked" />
+                  <MenuItem x:Name="NupToNxMenu" Header="NUP → NX…" Click="NupToNxClicked" />
+                  <MenuItem Header="NX → NUP…" Click="NxToNupClicked" />
+                </MenuFlyout>
+              </Button.Flyout>
+            </Button>
             <Button x:Name="FileTitlePageButton" IsVisible="False" Content="{Binding MenuItem_OpenTitleWebPage}" Click="OpenTitlePage" Margin="0,0,8,0" />
             <Button x:Name="FilePackageCancelButton" IsVisible="False" Content="{Binding CancelAction}" Click="CancelBatch" Margin="0,0,8,0" />
             <Button Content="{Binding MenuItem_ReloadKeys}" Click="ReloadKeysClicked" ToolTip.Tip="F10" />
@@ -954,6 +964,7 @@
                             <ComboBox x:Name="CompressionEngineSetting" MinWidth="220" SelectionChanged="CompressionEngineChanged">
                               <ComboBoxItem Content="cxfcxf / nscb_rust" />
                               <ComboBoxItem Content="nicoboss/nsz" /><ComboBoxItem Content="cxfcxf / nscb_rust (Backup nicoboss/nsz)"/><ComboBoxItem Content="nicoboss/nsz (Backup cxfcxf / nscb_rust)"/>
+                              <ComboBoxItem Content="NXPress" />
                             </ComboBox>
                             <TextBlock Text="{Binding Nsz_Level}" />
                             <TextBox x:Name="CompressionLevelSetting" Text="18" />
@@ -1010,6 +1021,7 @@
                               <ComboBoxItem Content="Kronos / NSC_BUILDER" />
                               <ComboBoxItem Content="cxfcxf / nscb_rust (Backup: Kronos / NSC_BUILDER)" />
                               <ComboBoxItem Content="Kronos / NSC_BUILDER (Backup: cxfcxf / nscb_rust)" />
+                              <ComboBoxItem Content="NXPress" />
                             </ComboBox>
                           </StackPanel>
                         </Border>

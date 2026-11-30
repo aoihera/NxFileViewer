@@ -141,7 +141,7 @@ internal sealed record ViewerPreferences(string Language = "", string Theme = ""
         LogFileRetention = settings.LogFileRetentionCount,
         CheckUpdatesOnStart = settings.CheckViewerUpdatesOnStartup,
         IncludePreReleases = settings.IncludeViewerPrereleases,
-        CompressionEngine = settings.NszCompressionEngine switch { NszCompressionEngine.Rust => 0, NszCompressionEngine.Nsz => 1, NszCompressionEngine.RustWithNszBackup => 2, _ => 3 },
+        CompressionEngine = settings.NszCompressionEngine switch { NszCompressionEngine.Rust => 0, NszCompressionEngine.Nsz => 1, NszCompressionEngine.RustWithNszBackup => 2, NszCompressionEngine.NxPress => 4, _ => 3 },
         CompressionLevel = settings.NszCompressionLevel,
         CompressionMode = (int)settings.NszCompressionMode,
         CompressionBlockSize = settings.NszBlockSizeExponent,
@@ -180,7 +180,7 @@ internal sealed record ViewerPreferences(string Language = "", string Theme = ""
         settings.InjectTicketKeys = InjectTicketKeys; settings.EnableBatchHistory = BatchHistoryEnabled; settings.BatchHistoryLimit = BatchHistoryLimit;
         settings.VerifyBatchDrops = AutoVerifyBatchDrop; settings.VerifyFilesOpenedInProgram = VerifyOnOpen; settings.BatchExportVisibleColumnsOnly = ExportVisibleColumnsOnly;
         settings.CheckViewerUpdatesOnStartup = CheckUpdatesOnStart; settings.IncludeViewerPrereleases = IncludePreReleases; settings.LogFileRetentionCount = LogFileRetention;
-        settings.NszCompressionEngine = CompressionEngine switch { 1 => NszCompressionEngine.Nsz, 2 => NszCompressionEngine.RustWithNszBackup, 3 => NszCompressionEngine.NszWithRustBackup, _ => NszCompressionEngine.Rust };
+        settings.NszCompressionEngine = CompressionEngine switch { 1 => NszCompressionEngine.Nsz, 2 => NszCompressionEngine.RustWithNszBackup, 3 => NszCompressionEngine.NszWithRustBackup, 4 => NszCompressionEngine.NxPress, _ => NszCompressionEngine.Rust };
         settings.NszCompressionMode = (NszCompressionMode)CompressionMode; settings.NszCompressionLevel = CompressionLevel; settings.NszBlockSizeExponent = CompressionBlockSize;
         settings.EnableNszGui = NszDirectStart; settings.EnableNandGui = NandDirectStart; settings.EnableRustDesktopGui = RustDirectStart; settings.EnableKronosGui = KronosDirectStart;
         settings.TitleDbRepository = TitleDbRepository ?? settings.TitleDbRepository; settings.CustomOutputDirectory = CustomOutputFolder ?? "";

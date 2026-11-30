@@ -37,7 +37,9 @@ Enable **Settings → Optional Features → NUP support (experimental)** to open
 
 Use the package selector in **Overview** to inspect the base game, updates and DLC. **Content** shows `base/`, `updates/<version>/` and `dlc/<title-id>/<index>/` for packages present in the container. Expand a package to browse its ExeFS and RomFS folders.
 
-**Verify integrity** compares the SHA-256 digest of each stored file with the digest recorded in the container. The check decompresses Zstandard data as it reads it and can be cancelled. Batched checks support the **NUP** file-type filter.
+**Verify integrity** compares the SHA-256 digest of each stored file with the digest recorded in the container. The check decompresses Zstandard data as it reads it and can be cancelled. It also checks the headers and segment bounds of recognized NSO modules in ExeFS, which can flag a truncated module even when its stored SHA-256 matches. Batched checks support the **NUP** file-type filter.
+
+With NXPress installed from **Settings → Updates**, the **NUP** menu in File check can pack a dump folder, unpack the opened NUP or convert between NUP and NXFormat. These operations use a destination folder and run without production keys. Existing output is preserved.
 
 Register the updated [Explorer integration](Explorer-integration.md) for direct open and verify actions in Windows Explorer.
 

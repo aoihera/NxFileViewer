@@ -115,3 +115,12 @@ Each action offers **Next to source**, **Subdirectory for each action** and **Cu
 A successful summary includes **Open in Batch** for the generated files. Source verification, output verification and source read locking remain active. The removed option concerned automatic plugin-update checks, not file verification.
 
 Managed version pointers, per-version metadata and automatic migration use the [shared plugin version storage](Plugin-version-storage.md).
+
+
+## NXPress
+
+Install or update **NXPress** in **Settings → Updates**. The viewer downloads the official release for Windows x64/ARM64 (x64 binary), Linux x64/ARM64 or macOS Intel/Apple silicon, checks SHA-256 and retains the previous installation for rollback. The standard update check reports newer releases.
+
+Select **NXPress** as the engine for **Compress / Decompress** or for **Merge / Split / Convert**. The settings are independent. Compression accepts levels 1–19 and the solid/block mode. Package operations run in a staging folder and the viewer compares the output contents with the source before publishing. The NXPress split action uses its native NSP/XCI output types. When the selected operation requires an exact output type, the viewer checks it before publication.
+
+See the [NXPress CLI documentation](https://github.com/DeLFuS77/NXPress#command-line).

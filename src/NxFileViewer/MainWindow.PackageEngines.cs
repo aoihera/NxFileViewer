@@ -28,6 +28,7 @@ public partial class MainWindow
     }
 
     private static bool PackageEngineAvailable(PackageEngine engine, string rust, string kronos) =>
+        engine == PackageEngine.NxPress ? File.Exists(ManagedNxPress().Executable) :
         engine == PackageEngine.Rust ? File.Exists(rust) :
         OperatingSystem.IsWindows() && !string.IsNullOrWhiteSpace(kronos) &&
         File.Exists(Path.Combine(kronos, "runtime", "python.exe")) &&
@@ -35,7 +36,7 @@ public partial class MainWindow
 
     private string RunPackageEngines(PackageEngine selection, PackageOperation operation, IReadOnlyList<string> sources,
         string type, string rust, string kronos, string keys, string job, Action<string> validate,
-        PackageProgress progress, CancellationToken token)
+        PackageProgress progress, CancellationToken token, bool explicitTarget)
     {
         var engines = PackageEngines(selection);
         var failures = new List<string>(engines.Length);
@@ -50,6 +51,23 @@ public partial class MainWindow
                 var attempt = Path.Combine(job, engine.ToString());
                 var output = Path.Combine(attempt, "output");
                 Directory.CreateDirectory(output);
+                if (engine == PackageEngine.NxPress)
+                {
+                    var nxPress = ManagedNxPress().Executable ?? throw new FileNotFoundException("NXPress");
+                    RunNxPress(nxPress, NxPressPlugin.PackageArguments(operation, sources, output, type, keys),
+                        attempt, $"{operation} · {Path.GetFileName(sources[0])}", progress, token);
+                    if (Directory.EnumerateFiles(output, "*", SearchOption.AllDirectories).Any(path =>
+                        operation == PackageOperation.Split && !explicitTarget
+                            ? Path.GetExtension(path).ToLowerInvariant() is not (".nsp" or ".xci")
+                            : !Path.GetExtension(path).Equals("." + type, StringComparison.OrdinalIgnoreCase)))
+                        throw new InvalidDataException(NxPressText(
+                            "NXPress chose a different output format for this package.",
+                            "NXPress hat für dieses Paket ein anderes Ausgabeformat gewählt.",
+                            "NXPress a choisi un autre format de sortie pour ce paquet.",
+                            "NXPress eligió otro formato de salida para este paquete."));
+                    validate(output);
+                    return output;
+                }
                 var executable = engine == PackageEngine.Rust ? Path.GetFullPath(rust) :
                     Path.Combine(Path.GetFullPath(kronos), "runtime", "python.exe");
                 var inputList = Path.Combine(attempt, "inputs.txt");
@@ -99,6 +117,17 @@ public partial class MainWindow
         }
         token.ThrowIfCancellationRequested();
         throw new InvalidDataException(string.Join(Environment.NewLine, failures));
+    }
+
+    private void RunNxPress(string executable, IEnumerable<string> arguments, string directory, string phase,
+        PackageProgress progress, CancellationToken token)
+    {
+        var label = "NXPress · " + phase;
+        progress(label);
+        QueuePluginLog("INFO", "NXPRESS", label);
+        NszProcess.Run(executable, arguments, directory, token,
+            update => progress($"{label} · {update.Details}", update.Fraction),
+            line => QueuePluginLog("DEBUG", "NXPRESS", line), toolName: "NXPress");
     }
 
     private static void CopyKronosDirectory(string source, string destination, CancellationToken token)

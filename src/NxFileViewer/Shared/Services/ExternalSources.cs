@@ -16,6 +16,7 @@ public sealed record ExternalSourceConfiguration(int SchemaVersion, GitHubConten
 {
     public Dictionary<string, Dictionary<string, PluginPlatform>> PluginPlatforms { get; init; } = new();
     public GitHubContentLocation[] TitleDbAlternatives { get; init; } = Array.Empty<GitHubContentLocation>();
+    public string NxPressRepository { get; init; } = "DeLFuS77/NXPress";
     public string RustDesktopRepository { get; init; } = "cxfcxf/nscb-desktop";
     public string RustPackageRepository { get; init; } = "cxfcxf/nscb_rust";
     public string KronosPackageRepository { get; init; } = "Kronos2308/NSC_BUILDER";
@@ -64,13 +65,13 @@ public static class ExternalSources
         if (config.PluginPlatforms == null) throw new InvalidDataException("Invalid plugin platforms.");
         foreach (var (plugin, platforms) in config.PluginPlatforms)
         {
-            if (plugin is not ("Nsz" or "Nand" or "Rust" or "Desktop" or "Kronos") || platforms == null)
+            if (plugin is not ("Nsz" or "Nand" or "Rust" or "Desktop" or "Kronos" or "NxPress") || platforms == null)
                 throw new InvalidDataException("Unknown plugin platform configuration.");
             foreach (var (runtime, package) in platforms)
             {
                 if (!System.Text.RegularExpressions.Regex.IsMatch(runtime, @"\A(?:win|linux|osx)-(?:x86|x64|arm|arm64)\z") || package == null ||
                     (plugin is "Nand" or "Kronos" && !runtime.StartsWith("win-", StringComparison.Ordinal)) ||
-                    !IsPluginAssetName(package.Asset, plugin == "Nand" ? "{tag}" : plugin == "Kronos" ? "{version}" : "") ||
+                    !IsPluginAssetName(package.Asset, plugin is "Nand" or "NxPress" ? "{tag}" : plugin == "Kronos" ? "{version}" : "") ||
                     (package.FallbackAsset != null && (plugin != "Nsz" || !runtime.StartsWith("win-", StringComparison.Ordinal) || !IsPluginAssetName(package.FallbackAsset, ""))))
                     throw new InvalidDataException("Invalid plugin runtime or release asset.");
             }
@@ -87,7 +88,7 @@ public static class ExternalSources
             _ = ViewerUpdateMetadata.Repository(location.Repository);
             ValidateRepositories(location.SourceSpecs);
         }
-        foreach (var repository in new[] { config.NszRepository, config.NandRepository, config.ExplorerRepository, config.RustPackageRepository, config.KronosPackageRepository, config.RustDesktopRepository }) _ = ViewerUpdateMetadata.Repository(repository);
+        foreach (var repository in new[] { config.NszRepository, config.NandRepository, config.ExplorerRepository, config.RustPackageRepository, config.KronosPackageRepository, config.RustDesktopRepository, config.NxPressRepository }) _ = ViewerUpdateMetadata.Repository(repository);
         if (config.ExplorerSources == null) throw new InvalidDataException("Explorer sources cannot be null.");
         ValidateRepositories(config.ExplorerSourceSpecs);
         if (config.ProjectRepository != null) _ = ViewerUpdateMetadata.Repository(config.ProjectRepository);

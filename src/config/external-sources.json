@@ -26,6 +26,14 @@
   "NandRepository": "THZoria/NxNandManager",
   "ExplorerRepository": "sandmaennchen5/fork_NxFileViewer",
   "PluginPlatforms": {
+    "NxPress": {
+      "win-x64": { "Asset": "nxpress.exe" },
+      "win-arm64": { "Asset": "nxpress.exe" },
+      "linux-x64": { "Asset": "nxpress-{tag}-linux-x64.tar.gz" },
+      "linux-arm64": { "Asset": "nxpress-{tag}-linux-arm64.tar.gz" },
+      "osx-x64": { "Asset": "nxpress-{tag}-macos-intel.tar.gz" },
+      "osx-arm64": { "Asset": "nxpress-{tag}-macos-apple-silicon.tar.gz" }
+    },
     "Nsz": {
       "win-x64": { "Asset": "nsz-cli-windows-x64.exe", "FallbackAsset": "nsz-gui-windows-x64.zip" },
       "win-arm64": { "Asset": "nsz-cli-windows-arm64.exe" },

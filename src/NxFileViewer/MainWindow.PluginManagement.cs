@@ -21,6 +21,9 @@ namespace NxFileViewer.Avalonia;
 
 public partial class MainWindow
 {
+    private static NxPressPlugin ManagedNxPress() =>
+        new(Path.Combine(ViewerDataDirectory.Root, "Plugins", "NXPress"));
+
     private void RefreshManagedPluginRows()
     {
         ManagedPluginRows.Children.Clear();
@@ -54,6 +57,12 @@ public partial class MainWindow
             (progress, token) => nsz.UpdateAsync(progress, token), nsz.CanRollback, nsz.Rollback,
             nsz.OldVersionDirectories, nsz.RemoveOldVersions, SaveNsz, nsz.RootDirectory,
             supportsManagement: ExternalSources.PluginPackage("Nsz") != null));
+        var nxPress = ManagedNxPress();
+        AddPluginRow(CreateManagedPluginSection("NXPress", config.NxPressRepository,
+            ReadInstalledVersion(nxPress.Executable), ExternalSources.PluginPackage("NxPress") != null,
+            nxPress.UpdateAsync, nxPress.CanRollback, nxPress.Rollback, nxPress.OldVersions,
+            nxPress.RemoveOldVersions, RefreshFilePackageActions,
+            supportsManagement: ExternalSources.PluginPackage("NxPress") != null));
         var rust = CreatePackageSection("nscb_rust", config.RustPackageRepository, PackageComponent.Rust,
             (progress, token) => installer.InstallAsync(PackageEngine.Rust, progress, token));
         var desktop = CreatePackageSection("NSCB Desktop", config.RustDesktopRepository, PackageComponent.Desktop, installer.InstallDesktopAsync);

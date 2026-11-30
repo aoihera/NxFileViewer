@@ -142,7 +142,8 @@ public partial class MainWindow
     {
         if (CompressionModeSetting == null || CompressionBlockSetting == null) return;
         CompressionModeSetting.IsEnabled = CompressionEngineSetting.SelectedIndex != 0;
-        CompressionBlockSetting.IsEnabled = CompressionModeSetting.IsEnabled && CompressionModeSetting.SelectedIndex == 2;
+        ToolTip.SetTip(CompressionLevelSetting, CompressionEngineSetting.SelectedIndex == 4 ? "NXPress: 1–19" : null);
+        CompressionBlockSetting.IsEnabled = CompressionModeSetting.IsEnabled && CompressionEngineSetting.SelectedIndex != 4 && CompressionModeSetting.SelectedIndex == 2;
     }
     private void SavePreferences(object? sender, RoutedEventArgs e)
     {

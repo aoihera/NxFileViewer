@@ -29,6 +29,13 @@ public partial class MainWindow
 
         var rows = FilteredBatchRows().DistinctBy(row => row.Path).Where(row => !Emignatik.NxFileViewer.Services.Mtp.MtpDirectSource.IsDirect(row.Path)).Where(row => !row.HasError && row.RawFileType is "NSP" or "NSZ" or "XCI" or "XCZ").ToArray();
         rows = action switch { "Compress" => rows.Where(row => row.RawFileType is "NSP" or "XCI").ToArray(), "Decompress" => rows.Where(row => row.RawFileType is "NSZ" or "XCZ").ToArray(), "Split" => rows.Where(row => row.HasMultiplePackages).ToArray(), "Merge" when rows.Length < 2 => [], _ => rows };
+        if (_preferences.SharedSettings.PackageEngine == PackageEngine.NxPress)
+            rows = action switch
+            {
+                "Nsp" => rows.Where(row => row.RawFileType is "XCI" or "XCZ").ToArray(),
+                "Xci" => rows.Where(row => row.RawFileType is "NSP" or "NSZ").ToArray(),
+                _ => rows
+            };
         await RunPackageActionAsync(action, rows.Select(row => row.Path).ToArray(),
             rows.FirstOrDefault()?.DisplayPath.Split(" :: ")[0], (sender as Button)?.Content?.ToString());
     }
@@ -50,7 +57,8 @@ public partial class MainWindow
         var kronos = ResolvePackageKronosDirectory(preferences);
         var engines = PackageEngines(preferences.SharedSettings.PackageEngine);
         var engineAvailable = compression
-            ? (preferences.CompressionEngine != 1 && File.Exists(executable)) ||
+            ? preferences.CompressionEngine == 4 ? File.Exists(ManagedNxPress().Executable) :
+                (preferences.CompressionEngine != 1 && File.Exists(executable)) ||
                 (preferences.CompressionEngine != 0 && File.Exists(preferences.NszCliPath))
             : engines.Any(engine => PackageEngineAvailable(engine, executable, kronos));
         if (!File.Exists(_keysPath) || !engineAvailable)
@@ -204,7 +212,9 @@ public partial class MainWindow
                 if (!compression && package.Type is "NSZ" or "XCZ")
                 {
                     var folder = Path.Combine(job, "inputs", prepared.Count.ToString()); Directory.CreateDirectory(folder);
-                    ConvertWithRust(source, folder, executable, keys, NszOperation.Decompress, preferences, progress, token, selectLogPlugin);
+                    var decompressionPreferences = preferences.SharedSettings.PackageEngine == PackageEngine.NxPress
+                        ? preferences with { CompressionEngine = 4 } : preferences;
+                    RunCompressionEngine(source, folder, executable, keys, NszOperation.Decompress, decompressionPreferences, progress, token, selectLogPlugin);
                     input = Directory.GetFiles(folder).Single(); Verify(input, _text.Nsz_PhaseSource, before.Count, sources.Length);
                 }
                 prepared.Add(input);
@@ -213,15 +223,18 @@ public partial class MainWindow
 
             if (compression)
             {
-                ConvertWithRust(sources.Single(), output, executable, keys, action == "Compress" ? NszOperation.Compress : NszOperation.Decompress, preferences, progress, token, selectLogPlugin, ValidateOutputs);
+                RunCompressionEngine(sources.Single(), output, executable, keys, action == "Compress" ? NszOperation.Compress : NszOperation.Decompress, preferences, progress, token, selectLogPlugin, ValidateOutputs);
             }
             else
             {
-                selectLogPlugin("PACKAGE");
+                selectLogPlugin(preferences.SharedSettings.PackageEngine == PackageEngine.NxPress ? "NXPRESS" : "PACKAGE");
                 var operation = action == "Merge" ? PackageOperation.Merge : action == "Split" ? PackageOperation.Split : PackageOperation.Convert;
-                var type = targetType ?? (action == "Xci" ? "xci" : "nsp");
+                var nxPressCardMerge = operation == PackageOperation.Merge &&
+                    preferences.SharedSettings.PackageEngine == PackageEngine.NxPress &&
+                    prepared.Any(path => Path.GetExtension(path).Equals(".xci", StringComparison.OrdinalIgnoreCase));
+                var type = targetType ?? (action == "Xci" || nxPressCardMerge ? "xci" : "nsp");
                 output = RunPackageEngines(preferences.SharedSettings.PackageEngine, operation, prepared, type,
-                    executable, kronos, keys, job, ValidateOutputs, progress, token);
+                    executable, kronos, keys, job, ValidateOutputs, progress, token, targetType != null);
             }
 
             void ValidateOutputs(string candidate)
@@ -287,10 +300,34 @@ public partial class MainWindow
         return published;
     }
 
-    private void ConvertWithRust(string source, string output, string executable, string keys, NszOperation operation,
+    private void RunCompressionEngine(string source, string output, string executable, string keys, NszOperation operation,
         ViewerPreferences preferences, PackageProgress progress, CancellationToken token, Action<string> selectLogPlugin,
         Action<string>? validateOutput = null)
     {
+        if (preferences.CompressionEngine == 4)
+        {
+            selectLogPlugin("NXPRESS");
+            var engine = ManagedNxPress().Executable;
+            if (!File.Exists(engine)) throw new FileNotFoundException("NXPress", engine);
+            var extension = (operation, Path.GetExtension(source).ToLowerInvariant()) switch
+            {
+                (NszOperation.Compress, ".xci") => ".xcz",
+                (NszOperation.Compress, _) => ".nsz",
+                (NszOperation.Decompress, ".xcz") => ".xci",
+                _ => ".nsp"
+            };
+            var args = NszCommandArguments.BuildArguments(source, output, keys, operation,
+                Math.Min(preferences.CompressionLevel, 19), (NszCompressionMode)preferences.CompressionMode);
+            RunNxPress(engine!, args, output, $"{operation} · {Path.GetFileName(source)}", progress, token);
+            var target = Path.Combine(output, Path.GetFileNameWithoutExtension(source) + extension);
+            if (!File.Exists(target) || Directory.GetFiles(output).Length != 1)
+                throw new InvalidDataException("Unexpected NXPress compression output.");
+            if (extension is ".xci" or ".xcz")
+                PreserveXciLayout(source, target, operation, progress, token);
+            validateOutput?.Invoke(output);
+            return;
+        }
+
         RunCompressionAttempts(preferences.CompressionEngine, output, RunStage, validateOutput, selectLogPlugin,
             (plugin, fallback) =>
             {
@@ -325,14 +362,19 @@ public partial class MainWindow
             {
                 var extension = operation == NszOperation.Compress ? ".xcz" : ".xci";
                 var target = Path.Combine(attempt, Path.GetFileNameWithoutExtension(source) + extension);
-                progress($"{_text.Nsz_PhaseLayout} · {Path.GetFileName(source)}");
-                XciPartitionIntegrity.PreserveStagedPrefix(source, target, token);
-                if (operation == NszOperation.Decompress)
-                {
-                    XciPartitionIntegrity.CorrectStagedLayout(source, target, token);
-                    XciPartitionIntegrity.NormalizeStagedGamecardHeader(target, token);
-                }
+                PreserveXciLayout(source, target, operation, progress, token);
             }
+        }
+    }
+
+    private void PreserveXciLayout(string source, string target, NszOperation operation, PackageProgress progress, CancellationToken token)
+    {
+        progress($"{_text.Nsz_PhaseLayout} · {Path.GetFileName(source)}");
+        XciPartitionIntegrity.PreserveStagedPrefix(source, target, token);
+        if (operation == NszOperation.Decompress)
+        {
+            XciPartitionIntegrity.CorrectStagedLayout(source, target, token);
+            XciPartitionIntegrity.NormalizeStagedGamecardHeader(target, token);
         }
     }
 
