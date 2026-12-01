@@ -6,6 +6,7 @@
         "architekturen": "Architectures",
         "oberflaechen": "UI frameworks",
         "dotnet": ".NET distribution",
+        "programmauslieferung": "Application package",
         "installationen": "Installations"
     },
     "labels": {},

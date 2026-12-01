@@ -34,18 +34,24 @@ jobs:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
-          tags=(--tag "$image:sha-$GITHUB_SHA")
-          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
-            tags+=(--tag "$image:$GITHUB_REF_NAME")
-            if [[ "$GITHUB_REF_NAME" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-              tags+=(--tag "$image:latest")
+          build_and_publish() {
+            local dockerfile="$1" suffix="$2"
+            local tags=(--tag "$image:sha-$GITHUB_SHA$suffix")
+            if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+              tags+=(--tag "$image:$GITHUB_REF_NAME$suffix")
+              if [[ "$GITHUB_REF_NAME" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+                tags+=(--tag "$image:latest$suffix")
+              fi
+            elif [[ "$GITHUB_REF_NAME" == "$DEFAULT_BRANCH" ]]; then
+              tags+=(--tag "$image:edge$suffix")
             fi
-          elif [[ "$GITHUB_REF_NAME" == "$DEFAULT_BRANCH" ]]; then
-            tags+=(--tag "$image:edge")
-          fi
 
-          docker buildx build --platform linux/amd64,linux/arm64 \
-            --file docker/Dockerfile \
-            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
-            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
-            "${tags[@]}" --push .
+            docker buildx build --platform linux/amd64,linux/arm64 \
+              --file "$dockerfile" \
+              --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+              --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+              "${tags[@]}" --push .
+          }
+
+          build_and_publish docker/Dockerfile ""
+          build_and_publish docker/Dockerfile.alpine "-alpine"

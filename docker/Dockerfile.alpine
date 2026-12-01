@@ -1,0 +1,30 @@
+FROM mcr.microsoft.com/dotnet/sdk:10.0-alpine AS build
+WORKDIR /source
+COPY . .
+WORKDIR /source/src
+RUN dotnet publish NxFileViewer/NxFileViewer.csproj -c Release -o /publish --self-contained false
+
+FROM mcr.microsoft.com/dotnet/runtime:10.0-alpine
+RUN apk add --no-cache \
+    bash fontconfig font-dejavu gcompat icu-libs libice libsm libx11 libxext libxi libxrandr \
+    mesa-gl novnc openbox util-linux x11vnc xdpyinfo xmessage xvfb \
+    && (grep -q '^app:' /etc/group || addgroup -S app) \
+    && (grep -q '^app:' /etc/passwd || adduser -S -G app app)
+WORKDIR /opt/nxfileviewer
+COPY --from=build /publish/ ./
+COPY docker/start-novnc.sh /usr/local/bin/start-novnc
+COPY docker/index.html /usr/share/novnc/index.html
+RUN sed -i 's/\r$//' /usr/local/bin/start-novnc \
+    && chmod 755 /usr/local/bin/start-novnc \
+    && sed -i \
+        -e 's/const PAGE_TITLE = "noVNC";/const PAGE_TITLE = "NxFileViewer";/' \
+        -e 's/document.title = e.detail.name + " - " + PAGE_TITLE;/document.title = PAGE_TITLE;/' \
+        -e 's/document.title = e.detail.name + " - noVNC";/document.title = "NxFileViewer";/' \
+        /usr/share/novnc/app/ui.js \
+    && mkdir -p /tmp/.X11-unix NxFileViewerFork-Daten /home/app/.switch /games \
+    && chmod 1777 /tmp/.X11-unix \
+    && chown -R app:app NxFileViewerFork-Daten /home/app
+ENV HOME=/home/app DISPLAY=:99 NXFV_CONTAINER=docker NXFV_DATA_DIRECTORY=/opt/nxfileviewer/NxFileViewerFork-Daten DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=false
+USER root
+EXPOSE 5900 6080
+ENTRYPOINT ["/usr/local/bin/start-novnc"]

@@ -12,11 +12,13 @@ $charts = [
     'architekturen' => [webT('Architekturen'), "CASE LOWER(process_architecture) WHEN 'x64' THEN 'x64' WHEN 'x86' THEN 'x86' WHEN 'arm64' THEN 'ARM64' WHEN 'arm' THEN 'ARM' ELSE 'Weitere Architekturen' END"],
     'oberflaechen' => [webT('Oberflächen'), "CASE ui_framework WHEN 'WPF' THEN 'WPF' WHEN 'Avalonia' THEN 'Avalonia' ELSE 'Weitere Oberflächen' END"],
     'dotnet' => [webT('.NET-Auslieferung'), "CASE WHEN distribution LIKE 'self-contained%' THEN 'Mit .NET-Laufzeit' WHEN distribution LIKE 'framework-dependent%' THEN 'Systemweite .NET-Laufzeit' ELSE 'Weitere Auslieferungen' END"],
+    'programmauslieferung' => [webT('Programmauslieferung'), "COALESCE(d.program_delivery, 'unknown')", false],
 ];
 function publicUsageEscape(string $value): string {
     return htmlspecialchars($value, ENT_QUOTES | ENT_XML1, 'UTF-8');
 }
 function publicUsageLabel(string $key, string $label): string {
+    if ($key === 'programmauslieferung') return usageProgramDeliveryLabel($label);
     if ($key === 'versionen' && !preg_match('/\A[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?\z/', $label))
         return webT('Weitere Versionen');
     return $label;
@@ -24,7 +26,9 @@ function publicUsageLabel(string $key, string $label): string {
 function publicUsageRows(PDO $db, string $key, string $expression, int $cutoff, bool $limit = true): array {
     // Expressions come exclusively from the fixed chart definitions above.
     $statement = $db->prepare('SELECT ' . $expression . ' AS label, COUNT(*) AS devices
-        FROM usage_statistics WHERE last_seen >= ? GROUP BY ' . $expression . ' ORDER BY devices DESC, label');
+        FROM usage_statistics u
+        LEFT JOIN usage_program_delivery d ON d.internal_id = u.internal_id
+        WHERE u.last_seen >= ? GROUP BY ' . $expression . ' ORDER BY devices DESC, label');
     $statement->execute([$cutoff]);
     $grouped = [];
     foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $row) {
@@ -85,6 +89,7 @@ try {
             'architekturen' => in_array($value, ['x64', 'x86', 'ARM64', 'ARM', webT('Weitere Architekturen')], true),
             'oberflaechen' => in_array($value, ['WPF', 'Avalonia', webT('Weitere Oberflächen')], true),
             'dotnet' => in_array($value, [webT('Mit .NET-Laufzeit'), webT('Systemweite .NET-Laufzeit'), webT('Weitere Auslieferungen')], true),
+            'programmauslieferung' => in_array($value, ['exe', 'bin', 'appimage', 'app', 'docker', webT('Unbekannt')], true),
         };
         if (!is_string($value) || !$allowed) {
             http_response_code(404);
@@ -93,7 +98,7 @@ try {
         usageBadge(usageText('badges.single', ['title' => $title, 'label' => usageDisplayLabel($value)]), $rows[$value] ?? 0);
     }
     if ($trend !== null) {
-        if (!is_string($trend) || ($trend !== 'installationen' && !isset($charts[$trend]))) {
+        if (!is_string($trend) || ($trend !== 'installationen' && (!isset($charts[$trend]) || !($charts[$trend][2] ?? true)))) {
             http_response_code(404);
             exit(webT('Verlauf nicht gefunden.'));
         }
@@ -143,13 +148,16 @@ try {
 <?php endforeach ?>
 <section><h2><?=webT('Aktive Installationen im Verlauf')?></h2><a href="/statistik/verlauf/installationen.svg?lang=<?=webLanguage()?>"><img src="/statistik/verlauf/installationen.svg?lang=<?=webLanguage()?>" alt="<?=webT('Verlauf der aktiven Installationen')?>"></a></section>
 <p><?=$total?> <?=webT('Kennungen haben sich in den letzten')?> <?=$days?> <?=webT('Tagen gemeldet. Jede Kennung zählt mit ihrer zuletzt gemeldeten Version und Umgebung.')?></p>
-<?php foreach ($charts as $key => [$title, $expression]):
+<?php foreach ($charts as $key => $definition):
+[$title, $expression] = $definition; $hasTrend = $definition[2] ?? true;
 $bars='/statistik/'.$key.'.svg?lang='.webLanguage();$trend='/statistik/verlauf/'.$key.'.svg?lang='.webLanguage();$badge='/statistik/badges/'.$key.'.svg?lang='.webLanguage(); ?>
 <section><h2><?=publicUsageEscape($title)?></h2>
 <a href="<?=publicUsageEscape($bars)?>"><img src="<?=publicUsageEscape($bars)?>" alt="<?=webT('Aktive Kennungen nach')?> <?=publicUsageEscape($title)?>"></a>
 <p><a href="<?=publicUsageEscape($bars)?>"><?=webT('Balkengrafik für README oder Webseite')?></a></p>
+<?php if ($hasTrend): ?>
 <a href="<?=publicUsageEscape($trend)?>"><img src="<?=publicUsageEscape($trend)?>" alt="<?=webT('Verlauf nach')?> <?=publicUsageEscape($title)?>"></a>
 <p><a href="<?=publicUsageEscape($trend)?>"><?=webT('Verlauf für README oder Webseite')?></a></p>
+<?php endif ?>
 <p><?=webT('Kombi-Badge:')?> <a href="<?=publicUsageEscape($badge.'&kombiniert=1')?>"><img style="width:auto;max-width:100%" src="<?=publicUsageEscape($badge.'&kombiniert=1')?>" alt="<?=publicUsageEscape($title)?> – <?=webT('alle Werte')?>"></a></p>
 <p><?=webT('Einzel-Badges:')?>
 <?php foreach (publicUsageRows($db, $key, $expression, $cutoff) as $label => $count): ?>

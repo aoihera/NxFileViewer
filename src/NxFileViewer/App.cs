@@ -61,6 +61,7 @@ internal sealed class App(ExplorerInstance? instance, ExplorerLaunchRequest? req
 
     public override void OnFrameworkInitializationCompleted()
     {
+        FileDialogBookmarks.ConfigureDockerQuickLinks();
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
             desktop.MainWindow = TryInitializeMacData() is { } error
                 ? CreateMigrationErrorWindow(desktop, error)

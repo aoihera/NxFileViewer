@@ -7,6 +7,16 @@ Der Workflow **Publish Docker image to GHCR** veröffentlicht Images für
 Image-Tag. Stabile Versions-Tags aktualisieren außerdem `latest`. Ein
 manueller Lauf auf dem Standardbranch aktualisiert `edge`.
 
+Zusätzlich gibt es eine schlankere Alpine-Variante mit denselben Funktionen:
+`latest-alpine`, `edge-alpine` sowie `<Versions-Tag>-alpine`. Sie kann auf
+einzelnen NAS-Systemen wegen der musl-basierten Laufzeit weniger kompatibel
+sein; das normale Image bleibt deshalb die Standardempfehlung. Zum Starten
+der Alpine-Variante in `.env` setzen:
+
+```env
+NXFV_IMAGE_TAG=latest-alpine
+```
+
 ### Vorlage für NAS und Docker-Host
 
 Die Vorlage benötigt nur Docker Compose. Erstelle auf dem Docker-Host einen
