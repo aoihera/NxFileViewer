@@ -150,6 +150,13 @@
                       <TextBlock Text="{Binding Home_LaunchExternal}" FontWeight="SemiBold" />
                     </StackPanel>
                   </Button>
+                  <Button x:Name="HomeNxPressLaunch" Classes="plugin-launch" Tag="NXPress" Click="LaunchPlugin">
+                    <StackPanel Spacing="4">
+                      <TextBlock Text="NXPress" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" />
+                      <TextBlock Text="{Binding Package_Title}" TextWrapping="Wrap" FontSize="12" />
+                      <TextBlock Text="{Binding Home_LaunchExternal}" FontWeight="SemiBold" />
+                    </StackPanel>
+                  </Button>
                 </WrapPanel>
               </StackPanel>
             </Border>
@@ -1147,6 +1154,7 @@
                           <CheckBox x:Name="NandDirectSetting" Content="{Binding Features_NandGui}" />
                           <CheckBox x:Name="RustDirectSetting" Content="{Binding Features_RustDesktopGui}" />
                           <CheckBox x:Name="KronosDirectSetting" Content="{Binding Features_KronosGui}" />
+                          <CheckBox x:Name="NxPressDirectSetting" />
                         </StackPanel>
                       </Border>
                     </StackPanel>

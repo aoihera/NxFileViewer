@@ -466,6 +466,8 @@ public class LocalizationKeys_DE : LocalizationKeysBase, ILocalizationKeys
     public string BatchIntegrity_MoveValid => "Fehlerfreie verschieben…";
     public string BatchIntegrity_SelectMoveDestination => "Zielordner für fehlerfreie Dateien auswählen";
     public string BatchIntegrity_Moving => "Verschiebe";
+    public string BatchIntegrity_MoveResult => "{0:N0}/{1:N0} Dateien verschoben · {2:N0} Fehler";
+    public string BatchIntegrity_MoveCancelled => "Verschieben abgebrochen";
     public string MenuItem_Options => "Optionen";
     public string MenuItem_Settings => "Einstellungen";
     public string MenuItem_ReloadKeys => "Keys Neuladen";

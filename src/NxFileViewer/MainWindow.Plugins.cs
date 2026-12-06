@@ -60,7 +60,12 @@ public partial class MainWindow
         try
         {
             var plugin = (sender as Button)?.Tag as string;
-            var selected = ReferenceEquals(sender, HomeNandLaunch) ? _preferences.NandGuiPath : EffectivePluginPath(PluginPathBox(sender));
+            var selected = sender switch
+            {
+                _ when ReferenceEquals(sender, HomeNandLaunch) => _preferences.NandGuiPath,
+                _ when ReferenceEquals(sender, HomeNxPressLaunch) => _preferences.NxPressPath,
+                _ => EffectivePluginPath(PluginPathBox(sender))
+            };
             if (plugin == "NXPress") selected = ResolveNxPressExecutable(selected);
             if (string.IsNullOrWhiteSpace(selected)) throw new FileNotFoundException(_text.Workspace_Plugins);
             var path = Path.GetFullPath(selected);

@@ -82,6 +82,7 @@ internal sealed record ViewerPreferences(string Language = "", string Theme = ""
     public bool NandDirectStart { get; init; } = true;
     public bool RustDirectStart { get; init; } = true;
     public bool KronosDirectStart { get; init; } = true;
+    public bool NxPressDirectStart { get; init; } = true;
     public bool VerifyOnOpen { get; init; }
     public bool NandActive { get; init; } = true;
     public bool FirmwareActive { get; init; } = true;

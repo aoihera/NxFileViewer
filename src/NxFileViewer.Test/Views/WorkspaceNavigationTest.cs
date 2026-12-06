@@ -12,6 +12,52 @@ namespace Emignatik.NxFileViewer.Test.Views;
 [Collection("Avalonia desktop")]
 public sealed class WorkspaceNavigationTest
 {
+    [Theory]
+    [InlineData("INFO", null, false, false, true, true)]
+    [InlineData("WARN", "DEBUG", false, true, true, true)]
+    [InlineData("OFF", null, false, false, false, false)]
+    public Task LogFiltersReflectRecordingLevels(string minimum, string? pluginLevel,
+        bool trace, bool debug, bool info, bool critical) =>
+        AvaloniaWorkspace.RunAsync(() =>
+        {
+            (ViewerPreferences.Load() with
+            {
+                LogMinimumLevel = minimum,
+                PluginLogLevels = pluginLevel == null ? null : new() { ["NXPRESS"] = pluginLevel }
+            }).Save();
+            var window = new MainWindow();
+            try
+            {
+                Assert.Equal(trace, window.FindControl<CheckBox>("LogTrace")!.IsVisible);
+                Assert.Equal(debug, window.FindControl<CheckBox>("LogDebug")!.IsVisible);
+                Assert.Equal(info, window.FindControl<CheckBox>("LogInfo")!.IsVisible);
+                Assert.Equal(critical, window.FindControl<CheckBox>("LogCritical")!.IsVisible);
+            }
+            finally { window.Close(); }
+        }, TestContext.Current.CancellationToken);
+
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task NxPressDirectLaunchFollowsOptionalFeature(bool enabled) =>
+        AvaloniaWorkspace.RunAsync(() =>
+        {
+            var executable = System.IO.Path.Combine(ViewerDataDirectory.Root, "nxpress.exe");
+            System.IO.File.WriteAllText(executable, "");
+            (ViewerPreferences.Load() with { NxPressDirectStart = enabled, NxPressPath = executable }).Save();
+            var window = new MainWindow();
+            try
+            {
+                var launch = window.FindControl<Button>("HomeNxPressLaunch")!;
+                Assert.Equal(enabled, launch.IsVisible);
+                Assert.True(launch.IsEnabled);
+                Assert.Equal((bool?)enabled, window.FindControl<CheckBox>("NxPressDirectSetting")!.IsChecked);
+            }
+            finally { window.Close(); }
+        }, TestContext.Current.CancellationToken);
+
+
     [Fact]
     public Task ManagedPluginPathIsAPlaceholderAndCustomPathIsEditable() =>
         AvaloniaWorkspace.RunAsync(() =>

@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Collections.Generic;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -231,7 +232,7 @@ public partial class MainWindow
             var row = clicked?.DataContext as BatchRow ?? files[0];
             var source = row.DisplayPath.Split(" :: ", 2)[0];
             var folder = Path.GetDirectoryName(source);
-            Add(_text.BatchTable_OpenExplorer, () => OpenLocalDirectoryAsync(folder!), Directory.Exists(folder));
+            Add(_text.BatchTable_OpenExplorer, () => RevealLocalSourceAsync(source), File.Exists(source) || Directory.Exists(folder));
             Add(_text.BatchIntegrity_OpenSelected, () => OpenBatchFileAsync(row), IsAvailableBatchSource(row.Path));
             if (selected.Length == 1 && row.TitleId.Length == 16 && row.TitleId.All(Uri.IsHexDigit))
                 Add(_text.MenuItem_OpenTitleWebPage, () => { OpenTitlePageForId(row.TitleId); return Task.CompletedTask; });
@@ -390,23 +391,71 @@ public partial class MainWindow
 
     private async Task MoveValidBatchAsync(BatchRow[] selection)
     {
-        if (_batchCancellation != null) return;
+        if (_batchCancellation != null || _mtpCancellation != null) return;
         var rows = selection.DistinctBy(row => row.Path).Where(CanMoveBatchRow).ToArray();
         if (rows.Length == 0) { StatusText.Text = _text.NcasIntegrity_Unchecked; return; }
-        var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = _text.BatchIntegrity_MoveValid });
-        if (folders.FirstOrDefault()?.TryGetLocalPath() is not { } folder) return;
-        foreach (var row in rows)
+        var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
         {
-            try
+            Title = _text.BatchIntegrity_SelectMoveDestination
+        });
+        if (_closed || _batchCancellation != null || _mtpCancellation != null ||
+            folders.FirstOrDefault()?.TryGetLocalPath() is not { } folder) return;
+
+        using var workspaceJob = LockWorkspace(BatchTab);
+        using var cancellation = new CancellationTokenSource();
+        _batchCancellation = cancellation;
+        SetBatchBusy(true);
+        BatchProgress.Maximum = rows.Length;
+        BatchProgress.IsIndeterminate = rows.Length == 1;
+        var moved = 0;
+        var failed = 0;
+        try
+        {
+            for (var index = 0; index < rows.Length && !cancellation.IsCancellationRequested; index++)
             {
-                var info = new FileInfo(row.Path);
-                if (!info.Exists || info.Length != (row.Package?.Size ?? row.StoredSize) || info.LastWriteTimeUtc.Ticks != row.Modified) throw new IOException("Source changed since verification: " + row.Path);
-                var destination = Path.Combine(folder, info.Name); File.Move(row.Path, destination, false);
-                var index = Array.FindIndex(_batchRows.ToArray(), candidate => candidate.Path == row.Path); if (index >= 0) _batchRows[index] = row with { Path = destination, DisplayPath = destination };
-                LogSession("INFO", row.Path + " → " + destination);
+                var row = rows[index];
+                StatusText.Text = $"{_text.BatchIntegrity_Moving} {index + 1:N0}/{rows.Length:N0} · {row.FileName}";
+                try
+                {
+                    var destination = await Task.Run(() =>
+                    {
+                        var info = new FileInfo(row.Path);
+                        if (!info.Exists || info.Length != (row.Package?.Size ?? row.StoredSize) ||
+                            info.LastWriteTimeUtc.Ticks != row.Modified)
+                            throw new IOException("Source changed since verification: " + row.Path);
+                        var target = Path.Combine(folder, info.Name);
+                        File.Move(row.Path, target, overwrite: false);
+                        return target;
+                    });
+                    if (_closed) return;
+                    var rowIndex = _batchRows.IndexOf(row);
+                    if (rowIndex >= 0)
+                        _batchRows[rowIndex] = row with { Path = destination, DisplayPath = destination };
+                    moved++;
+                    LogSession("INFO", row.Path + " → " + destination);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    if (_closed) return;
+                    failed++;
+                    LogSession("ERROR", ex.Message);
+                }
+                BatchProgress.Value = index + 1;
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { StatusText.Text = ex.Message; LogSession("ERROR", ex.Message); }
+
+            var summary = string.Format(_text.BatchIntegrity_MoveResult, moved, rows.Length, failed);
+            StatusText.Text = cancellation.IsCancellationRequested && moved + failed < rows.Length
+                ? $"{_text.BatchIntegrity_MoveCancelled} · {summary}"
+                : summary;
         }
-        RefreshBatchFilter();
+        finally
+        {
+            _batchCancellation = null;
+            if (!_closed)
+            {
+                SetBatchBusy(false);
+                RefreshBatchFilter();
+            }
+        }
     }
 }

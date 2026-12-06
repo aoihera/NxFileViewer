@@ -8,7 +8,10 @@ if [[ "$(id -u)" == 0 ]]; then
         echo "PUID and PGID must be numeric." >&2
         exit 1
     fi
-    chown -R "$PUID:$PGID" /opt/nxfileviewer/NxFileViewerFork-Daten /home/app
+    # Integrity checks extract temporary data next to the published application.
+    # This directory must be writable by the configured NAS user as well.
+    mkdir -p /opt/nxfileviewer/Temp
+    chown -R "$PUID:$PGID" /opt/nxfileviewer/NxFileViewerFork-Daten /opt/nxfileviewer/Temp /home/app
     exec setpriv --reuid="$PUID" --regid="$PGID" --clear-groups "$0" "$@"
 fi
 

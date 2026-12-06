@@ -466,6 +466,8 @@ public class LocalizationKeys_ES : LocalizationKeysBase, ILocalizationKeys
     public string BatchIntegrity_MoveValid => "Mover archivos válidos…";
     public string BatchIntegrity_SelectMoveDestination => "Seleccionar destino para archivos válidos";
     public string BatchIntegrity_Moving => "Moviendo";
+    public string BatchIntegrity_MoveResult => "{0:N0}/{1:N0} archivos movidos · {2:N0} errores";
+    public string BatchIntegrity_MoveCancelled => "Movimiento cancelado";
     public string MenuItem_Options => "Opciones";
     public string MenuItem_Settings => "Configuraciones";
     public string MenuItem_ReloadKeys => "Recargar llaves";

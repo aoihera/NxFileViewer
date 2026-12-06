@@ -16,14 +16,14 @@ try {
     $days = usagePeriodDays($config);
     $s = $db->prepare("SELECT version, platform, os_description, process_architecture,
         ui_framework, distribution, COALESCE(d.program_delivery, 'unknown') AS program_delivery, m.report_type,m.system_reports_enabled,
-        CASE WHEN t.internal_id IS NULL THEN 0 ELSE 1 END AS is_test, COUNT(*) AS devices, MAX(last_seen) AS last_seen
+        CASE WHEN t.internal_id IS NULL THEN 0 ELSE 1 END AS is_test, COALESCE(t.label, '') AS test_label, COUNT(*) AS devices, MAX(last_seen) AS last_seen
         FROM usage_statistics u
         LEFT JOIN usage_report_modes m ON m.internal_id=u.internal_id
         LEFT JOIN usage_program_delivery d ON d.internal_id=u.internal_id
         LEFT JOIN support_test_ids t ON t.internal_id=u.internal_id AND t.admin_id=?
         WHERE last_seen >= ?
         GROUP BY version, platform, os_description, process_architecture, ui_framework, distribution,
-        COALESCE(d.program_delivery, 'unknown'),m.report_type,m.system_reports_enabled, is_test");
+        COALESCE(d.program_delivery, 'unknown'),m.report_type,m.system_reports_enabled, is_test, COALESCE(t.label, '')");
     $s->execute([$adminUser['id'], time() - $days * 86400]);
     $rows = $s->fetchAll(PDO::FETCH_ASSOC);
     usort($rows, static fn(array $a, array $b): int =>
@@ -47,6 +47,6 @@ $versionRanks = array_flip(array_reverse(array_values(array_unique(array_column(
 <tr><td data-sort-value="<?= (int)$versionRanks[$row['version']] ?>"><?= adminEscape($row['version']) ?></td><td><?= adminEscape($row['platform']) ?><br><?= adminEscape($row['os_description']) ?></td>
 <td><?= adminEscape($row['process_architecture']) ?></td><td><?= adminEscape($row['ui_framework']) ?></td>
 <td><?= adminEscape(usageProgramDeliveryLabel($row['program_delivery'])) ?></td><td><?= adminEscape($row['distribution']) ?></td><td><?=adminEscape(usageModeLabel($row['report_type'],$row['system_reports_enabled']===null?null:(int)$row['system_reports_enabled']))?></td>
-<td data-sort-value="<?= (int)$row['is_test'] ?>"><?php if ($row['is_test']): ?><strong><?=webT('Meine Test-IDs')?></strong><?php else: ?>—<?php endif ?></td>
+<td data-sort-value="<?= (int)$row['is_test'] ?>"><?php if ($row['is_test']): ?><strong><?=adminEscape($row['test_label'] ?: webT('Meine Test-IDs'))?></strong><?php else: ?>—<?php endif ?></td>
 <td><?= (int)$row['devices'] ?></td><td><?= gmdate('Y-m-d H:i:s', (int)$row['last_seen']) ?></td></tr>
 <?php endforeach ?></tbody></table></html>

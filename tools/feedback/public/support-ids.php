@@ -49,7 +49,11 @@ try {
                 throw new DomainException('Die Support-ID fehlt oder ist mit einer Meldung oder einem Issue verknüpft.');
             $query['page'] = 1;
         } else {
-            supportSetTestId($db, $adminId, $id, $action === 'mark-test-id');
+            $label = $_POST['test_label'] ?? '';
+            if (!is_string($label)) throw new InvalidArgumentException();
+            $label = trim($label);
+            if (strlen($label) > 80 || preg_match('/[\x00-\x1F\x7F]/', $label)) throw new InvalidArgumentException();
+            supportSetTestId($db, $adminId, $id, $action === 'mark-test-id', $label);
         }
         header('Location: /admin/support/ids?' . http_build_query($query), true, 303);
         exit;
@@ -95,19 +99,22 @@ try {
 <td><?=supportIdEscape(usageModeLabel($row['report_type'],$row['system_reports_enabled']===null?null:(int)$row['system_reports_enabled']))?><br><?php if ($row['last_seen'] === null): ?><?=webT('Noch keine Meldung')?><?php else: ?><?= (int)$row['last_seen'] >= $cutoff ? strtr(webT('Meldung in {days} Tagen'),['{days}'=>(string)$days]) : webT('Keine aktuelle Meldung') ?><br><?= gmdate('Y-m-d H:i:s',(int)$row['last_seen']) ?> UTC<?php endif ?></td>
 <td><?= supportIdEscape(implode(' · ',array_filter([$row['version'],$row['platform'],$row['process_architecture'],$row['ui_framework'],$row['os_description'],usageProgramDeliveryLabel($row['program_delivery']),$row['distribution'],$row['runtime_version']],fn($s)=>$s!==null && $s!==''))) ?></td>
 <td data-sort-value="<?= (int)$row['is_test'] ?>">
-<?php if ($row['is_test']): ?><strong><?=webT('Meine Test-ID')?></strong><?php endif ?>
+<?php if ($row['is_test']): ?><strong><?=supportIdEscape($row['test_label'] ?: webT('Meine Test-ID'))?></strong><?php endif ?>
+<details><summary><?=webT('Bearbeiten')?></summary>
 <form method="post" action="/admin/support/ids?<?=supportIdEscape(http_build_query($query))?>">
 <?=adminCsrf()?><input type="hidden" name="support_id" value="<?=supportIdEscape($row['support_id'])?>">
-<button name="action" value="<?=$row['is_test']?'unmark-test-id':'mark-test-id'?>"><?= $row['is_test'] ? webT('Testmarkierung entfernen') : webT('Als meine Test-ID markieren') ?></button>
+<label><?=webT('Bezeichnung')?><input name="test_label" maxlength="80" value="<?=supportIdEscape($row['test_label'])?>" placeholder="<?=webT('z. B. mspc2')?>"></label>
+<button name="action" value="mark-test-id"><?= $row['is_test'] ? webT('Testbezeichnung speichern') : webT('Als meine Test-ID markieren') ?></button>
 </form>
+<?php if ($row['is_test']): ?><form method="post" action="/admin/support/ids?<?=supportIdEscape(http_build_query($query))?>"><?=adminCsrf()?><input type="hidden" name="support_id" value="<?=supportIdEscape($row['support_id'])?>"><button name="action" value="unmark-test-id"><?=webT('Testmarkierung entfernen')?></button></form><?php endif ?>
 <?php if (adminCan('manage_reports') && (int)$row['issue_count'] === 0): ?>
-<details><summary><?=webT('Support-ID löschen')?></summary>
 <form method="post" action="/admin/support/ids?<?=supportIdEscape(http_build_query($query))?>">
 <?=adminCsrf()?><input type="hidden" name="support_id" value="<?=supportIdEscape($row['support_id'])?>">
 <label><input type="checkbox" name="confirm_delete" value="yes" required> <?=webT('Support-ID und ihre Statistikdaten löschen')?></label>
 <button name="action" value="delete-support-id"><?=webT('Support-ID löschen')?></button>
-</form></details>
+</form>
 <?php endif ?>
+</details>
 </td></tr>
 <?php endforeach ?></tbody></table></div>
 <?php if (!$result['rows']): ?><p><?=webT('Keine passenden Support-IDs.')?></p><?php endif ?>

@@ -10,7 +10,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
-- Install and update NXPress from the Update Center. Choose an NXPress executable or open its interface from either plugin settings area. Verify release downloads with SHA-256 and retain the previous installation for rollback.
+- Install and update NXPress from the Update Center. Choose an NXPress executable or open its interface from either plugin settings area. Show a direct NXPress launch on the Start page, with a toggle under Optional Features. Verify release downloads with SHA-256 and retain the previous installation for rollback.
 - Choose a primary engine and an optional backup from side-by-side dropdowns for compression/decompression and package merge, split and conversion. NXPress and None are available in both roles. Engines without an installation are labeled in the dropdowns. Verify package contents before publishing the output.
 - Pack dump folders as NUP, unpack opened NUP files and convert between NUP and NXFormat from the File check NUP menu. These operations run without production keys.
 

@@ -457,6 +457,8 @@ public interface ILocalizationKeys : ILocalizationKeysBase
     string BatchIntegrity_OpenSelected { get; }
     string BatchIntegrity_SelectMoveDestination { get; }
     string BatchIntegrity_Moving { get; }
+    string BatchIntegrity_MoveResult { get; }
+    string BatchIntegrity_MoveCancelled { get; }
     string MenuItem_Options { get; }
     string MenuItem_Settings { get; }
     string MenuItem_ReloadKeys { get; }

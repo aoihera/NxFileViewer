@@ -172,8 +172,33 @@ public partial class MainWindow
         RefreshLog();
     }
     private void LogFilterChanged(object? sender, RoutedEventArgs e) { if (SessionLog != null) RefreshLog(); }
+    private void RefreshLogFilterVisibility()
+    {
+        var minimum = LogRank(_preferences.LogMinimumLevel);
+        if (_preferences.PluginLogLevels is { } pluginLevels)
+            foreach (var level in pluginLevels.Values)
+                if (!string.IsNullOrEmpty(level))
+                    minimum = Math.Min(minimum, LogRank(level));
+
+        // Keep filters for entries already recorded before a settings change.
+        var recorded = 0;
+        foreach (var message in _sessionMessages)
+            recorded |= 1 << LogRank(message.Level);
+
+        foreach (var (filter, level) in new[]
+        {
+            (LogTrace, "TRACE"), (LogDebug, "DEBUG"), (LogInfo, "INFO"),
+            (LogWarn, "WARN"), (LogError, "ERROR"), (LogCritical, "CRITICAL")
+        })
+        {
+            var rank = LogRank(level);
+            filter.IsVisible = rank >= minimum || (recorded & (1 << rank)) != 0;
+        }
+    }
+
     private void RefreshLog()
     {
+        RefreshLogFilterVisibility();
         bool MatchesFilter(SessionMessage row) => row.Level switch
         {
             "TRACE" => LogTrace.IsChecked == true,
