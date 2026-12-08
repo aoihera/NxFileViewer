@@ -357,15 +357,34 @@ public partial class MainWindow
                 });
                 var info = new FileInfo(row.Path); var changed = !string.Equals(target, row.Path, StringComparison.OrdinalIgnoreCase);
                 var available = !File.Exists(target) && !Directory.Exists(target);
-                result.Add(new(row.Path, target, info.Length, info.LastWriteTimeUtc, changed ? available ? _text.RenamingTool_StatusSimulation : _text.RenamingTool_StatusError : _text.RenamingTool_StatusUnchanged, changed && available));
-                if (updateStatus) { var index = Array.FindIndex(_batchRows.ToArray(), candidate => candidate.Path == row.Path); if (index >= 0) _batchRows[index] = row with { Naming = changed ? _text.BatchNaming_Differs : _text.BatchNaming_Matches, NewName = System.IO.Path.GetFileName(target), NamingError = "" }; }
+                result.Add(new(row.Path, target, info.Length, info.LastWriteTimeUtc,
+                    changed ? available ? _text.RenamingTool_StatusSimulation : _text.RenamingTool_StatusError : _text.RenamingTool_StatusUnchanged,
+                    changed && available) { Error = changed && !available ? _text.RenamingTool_DestinationExists : null });
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or LibHac.Common.LibHacException or LibHac.NSZ.NczFormatException or ZstdSharp.ZstdException)
-            { result.Add(new(row.Path, null, 0, default, _text.RenamingTool_StatusError, false) { Error = ex.Message }); var index = Array.FindIndex(_batchRows.ToArray(), candidate => candidate.Path == row.Path); if (index >= 0) _batchRows[index] = row with { Naming = _text.BatchNaming_Error, NamingError = ex.Message }; }
+            { result.Add(new(row.Path, null, 0, default, _text.RenamingTool_StatusError, false) { Error = ex.Message }); }
         }
-        var collisions = result.Where(row => row.CanApply).GroupBy(row => row.Destination!, StringComparer.OrdinalIgnoreCase).Where(group => group.Count() > 1).Select(group => group.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var proposals = MarkRenameDestinationCollisions(result);
+        if (updateStatus)
+        {
+            var bySource = proposals.ToDictionary(proposal => proposal.Source);
+            for (var index = 0; index < _batchRows.Count; index++)
+            {
+                var row = _batchRows[index];
+                if (!bySource.TryGetValue(row.Path, out var proposal)) continue;
+                var naming = proposal.Error != null ? _text.BatchNaming_Error :
+                    proposal.CanApply ? _text.BatchNaming_Differs : _text.BatchNaming_Matches;
+                _batchRows[index] = row with
+                {
+                    Naming = naming, NewName = Path.GetFileName(proposal.Destination) ?? "", NamingError = proposal.Error ?? ""
+                };
+            }
+        }
+        LogSessionEntries(proposals.Where(proposal => proposal.Error != null)
+            .Select(proposal => ("WARN", $"{proposal.Source} -> {proposal.Destination} : {proposal.Error}")),
+            _preferences.LogMinimumLevel);
         RefreshBatchFilter();
-        return result.Select(row => row.Destination != null && collisions.Contains(row.Destination) ? row with { CanApply = false, Status = _text.RenamingTool_StatusError, Error = "Target collision" } : row).ToArray();
+        return proposals;
     }
     private async void CheckBatchNames(object? sender, RoutedEventArgs e) { if (_batchCancellation == null) await PrepareBatchNames(true); }
     private async void RenameBatchNames(object? sender, RoutedEventArgs e) => await OpenBatchRenamingAsync();
@@ -405,8 +424,11 @@ public partial class MainWindow
         using var cancellation = new CancellationTokenSource();
         _batchCancellation = cancellation;
         SetBatchBusy(true);
-        BatchProgress.Maximum = rows.Length;
-        BatchProgress.IsIndeterminate = rows.Length == 1;
+        BatchProgress.Maximum = 100;
+        BatchProgress.Value = 0;
+        BatchProgress.IsIndeterminate = false;
+        var totalWeight = rows.Sum(row => Math.Max(1d, row.Package?.Size ?? row.StoredSize ?? 0));
+        var processedWeight = 0d;
         var moved = 0;
         var failed = 0;
         try
@@ -414,33 +436,34 @@ public partial class MainWindow
             for (var index = 0; index < rows.Length && !cancellation.IsCancellationRequested; index++)
             {
                 var row = rows[index];
-                StatusText.Text = $"{_text.BatchIntegrity_Moving} {index + 1:N0}/{rows.Length:N0} · {row.FileName}";
+                var size = row.Package?.Size ?? row.StoredSize;
+                var target = Path.Combine(folder, Path.GetFileName(row.Path));
+                StatusText.Text = $"{_text.BatchIntegrity_Moving} {index + 1:N0}/{rows.Length:N0} · {row.Size} · {row.FileName}";
                 try
                 {
-                    var destination = await Task.Run(() =>
+                    await Task.Run(() =>
                     {
                         var info = new FileInfo(row.Path);
-                        if (!info.Exists || info.Length != (row.Package?.Size ?? row.StoredSize) ||
+                        if (!info.Exists || info.Length != size ||
                             info.LastWriteTimeUtc.Ticks != row.Modified)
                             throw new IOException("Source changed since verification: " + row.Path);
-                        var target = Path.Combine(folder, info.Name);
                         File.Move(row.Path, target, overwrite: false);
-                        return target;
                     });
                     if (_closed) return;
                     var rowIndex = _batchRows.IndexOf(row);
                     if (rowIndex >= 0)
-                        _batchRows[rowIndex] = row with { Path = destination, DisplayPath = destination };
+                        _batchRows[rowIndex] = row with { Path = target, DisplayPath = target };
                     moved++;
-                    LogSession("INFO", row.Path + " → " + destination);
+                    LogSession("INFO", $"{row.Path} -> {target} : {_text.BatchIntegrity_Moved}");
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
                     if (_closed) return;
                     failed++;
-                    LogSession("ERROR", ex.Message);
+                    LogSession("WARN", $"{row.Path} -> {target} : {ex.Message}");
                 }
-                BatchProgress.Value = index + 1;
+                processedWeight += Math.Max(1d, size ?? 0);
+                BatchProgress.Value = 100.0 * processedWeight / totalWeight;
             }
 
             var summary = string.Format(_text.BatchIntegrity_MoveResult, moved, rows.Length, failed);

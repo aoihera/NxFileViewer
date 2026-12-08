@@ -37,6 +37,7 @@ public partial class MainWindow : Window
         ActualThemeVariantChanged += (_, _) => WpfTheme.Apply(this);
         WpfTheme.Apply(this);
         InitializePreferences();
+        if (_preferences.LogMinimumLevel != "OFF") AppendSessionLog([]);
         _memoryTrace = new Emignatik.NxFileViewer.Logging.MemoryTraceDiagnostics(new MemorySessionLogger(this));
         RestoreRenameInputs();
         InitializeWindowPlacement();

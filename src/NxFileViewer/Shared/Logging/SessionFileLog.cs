@@ -29,10 +29,7 @@ public sealed class SessionFileLog : IDisposable
             var path = Path.Combine(directory, $"NxFileViewer-{DateTime.UtcNow:yyyyMMdd-HHmmss-fffffff}-{Guid.NewGuid():N}.log");
             _writer = new StreamWriter(new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read), new UTF8Encoding(false)) { AutoFlush = true };
             FilePath = path;
-            var assembly = typeof(SessionFileLog).Assembly;
-            var version = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
-                ?? assembly.GetName().Version?.ToString() ?? "unknown";
-            Write(LogLevel.Information, $"NxFileViewer Fork session started. Version: {version}; Assembly: {assembly.GetName().Version}. {SessionEnvironment.Describe()}");
+            Write(LogLevel.Information, CreateStartupMessage());
             Trim(retentionCount);
         }
         catch (IOException) { Dispose(); }
@@ -59,6 +56,14 @@ public sealed class SessionFileLog : IDisposable
     }
 
     internal static string RedactSecrets(string message) => KeyValue.Replace(message, "$1[REDACTED]");
+
+    internal static string CreateStartupMessage()
+    {
+        var assembly = typeof(SessionFileLog).Assembly;
+        var version = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
+            ?? assembly.GetName().Version?.ToString() ?? "unknown";
+        return $"NxFileViewer Fork session started. Version: {version}; Assembly: {assembly.GetName().Version}. {SessionEnvironment.Describe()}";
+    }
 
     public void Write(LogLevel level, string message)
     {

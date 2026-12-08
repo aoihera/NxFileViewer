@@ -182,6 +182,16 @@ public partial class MainWindow
                     continue;
                 }
 
+                if (FileNameCharacterRule.CompatibilityReplacements.ContainsKey(character))
+                {
+                    var compatibilityRule = preferences.GetFileNameCharacterRule(character);
+                    if (compatibilityRule.Enabled)
+                    {
+                        name.Append(compatibilityRule.Replacement);
+                        continue;
+                    }
+                }
+
                 if (FileNameCharacterRule.PortableInvalidCharacters.Contains(character) || char.IsWhiteSpace(character))
                 {
                     var rule = preferences.GetFileNameCharacterRule(char.IsWhiteSpace(character) ? ' ' : character);
@@ -256,9 +266,12 @@ public partial class MainWindow
         try
         {
             var destination = GetRenameDestination();
-            RenamePreview.Text = destination;
-            RenameApply.IsEnabled = !string.Equals(destination, _renameSource, StringComparison.OrdinalIgnoreCase) &&
-                !File.Exists(destination) && !Directory.Exists(destination);
+            var changed = !string.Equals(destination, _renameSource, StringComparison.OrdinalIgnoreCase);
+            var occupied = changed && (File.Exists(destination) || Directory.Exists(destination));
+            RenamePreview.Text = occupied
+                ? destination + Environment.NewLine + _text.RenamingTool_DestinationExists
+                : destination;
+            RenameApply.IsEnabled = changed && !occupied;
         }
         catch (ArgumentException)
         {
@@ -269,12 +282,14 @@ public partial class MainWindow
     private async void ApplyRename(object? sender, RoutedEventArgs e)
     {
         if (_renameSource is not { } source) return;
+        string? destination = null;
         try
         {
-            var destination = GetRenameDestination();
+            destination = GetRenameDestination();
             EnsureRenameDirectoryIsLocal(destination);
             Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
             File.Move(source, destination, overwrite: false);
+            LogSession("INFO", $"{source} -> {destination} : {_text.RenamingTool_StatusRenamed}");
             ++_renameVersion;
             _renameSource = destination;
             RenameSourceText.Text = destination;
@@ -286,6 +301,7 @@ public partial class MainWindow
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
             RenameStatus.Text = ex.Message;
+            LogSession("WARN", $"{source} -> {destination} : {ex.Message}");
             UpdateRenamePreview();
         }
     }

@@ -38,6 +38,11 @@ public sealed class AppLoggerTest
             Assert.Contains("nsz-debug-kept", log);
             Assert.Contains("app-warning-kept", log);
             Assert.DoesNotContain("-hidden", log);
+            var session = Assert.Single(Directory.GetFiles(Path.Combine(ViewerDataDirectory.Root, "Logs"), "*.log")
+                .Select(File.ReadAllLines), lines => lines.Any(line => line.Contains("app-warning-kept")));
+            Assert.Contains("NxFileViewer Fork session started. Version:", session[0]);
+            Assert.Contains("Program delivery:", session[0]);
+            Assert.Single(session, line => line.Contains("session started."));
         }, TestContext.Current.CancellationToken);
 
     [Fact]

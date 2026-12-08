@@ -19,6 +19,20 @@ public class LogDocumentTest
         + "[2026-10-19 10:52:02.001 +02:00] [Critical] Device unavailable\n";
 
     [Fact]
+    public void ReadsSessionInfoFromCompactAndLegacyHeaders()
+    {
+        const string startup = "NxFileViewer Fork session started. Version: 4.2.1+abc; Assembly: 4.2.1.0. "
+            + "OS: Linux; Platform: Linux; Process: X64; Program delivery: docker; Runtime: .NET 10.0.1; RID: linux-x64.";
+        var token = TestContext.Current.CancellationToken;
+        var current = LogDocument.GetSessionInfo(LogDocument.Read(new StringReader("13:33:02  [INFO]  " + startup), token));
+        Assert.Equal("NxFileViewer Fork v4.2.1 · Linux X64 · docker · .NET 10.0.1", current?.Summary);
+        Assert.Equal(startup, current?.Details);
+        var legacy = LogDocument.GetSessionInfo(LogDocument.Read(new StringReader(Sample), token));
+        Assert.Equal("NxFileViewer Fork v4.1.0", legacy?.Summary);
+        Assert.Null(LogDocument.GetSessionInfo(LogDocument.Read(new StringReader("13:33:02  [INFO]  Test"), token)));
+    }
+
+    [Fact]
     public void AvaloniaLogsKeepFileGroupsAndSupportCombinedFilters()
     {
         const string text = """

@@ -40,6 +40,8 @@ public sealed class AvaloniaLogViewerTest
                     var level = window.FindControl<ComboBox>("LevelFilter")!;
                     var memory = window.FindControl<CheckBox>("MemoryOnly")!;
                     Assert.Equal(8, entries.Items.Count);
+                    var sessionInfo = window.FindControl<TextBlock>("LogSessionInfoText")!;
+                    Assert.Equal("NxFileViewer Fork v4.1.0", sessionInfo.Text);
 
                     search.Text = "gameone.NSZ";
                     level.SelectedItem = level.Items.OfType<LogWindow.LevelChoice>().Single(x => x.Level == EntryLevel.Warning);
@@ -52,6 +54,9 @@ public sealed class AvaloniaLogViewerTest
                     await WaitForCountAsync(entries, 1, timeout.Token);
                     var detail = window.FindControl<TextBox>("DetailText")!;
                     Assert.Contains("workingSetBytes=1024", detail.Text);
+                    File.WriteAllText(path, "13:33:02  [INFO]  Log without a session header");
+                    await window.OpenPathAsync(path);
+                    Assert.Equal(global::NxFileViewer.LogViewer.UiText.NoSessionInfo, sessionInfo.Text);
                     return true;
                 }
                 finally { window.Close(); }

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -31,6 +32,7 @@ public sealed record LogDisplayEntry(LogEntry Entry, bool ShowHeader)
 /// <summary>Reads existing logs only. Multiline exceptions stay attached to their original event.</summary>
 public static class LogDocument
 {
+    private const string SessionStart = "NxFileViewer Fork session started.";
     private static readonly Regex Header = new(@"^\[(?<time>\d{4}-\d{2}-\d{2} [^\]]+)\]\s+\[(?<level>[A-Za-z]+)\]\s?(?<message>.*)$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private static readonly Regex CompactHeader = new(@"^(?<time>(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d)  \[(?<level>[A-Za-z]+)\]  (?<message>.*)$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private static readonly Regex LegacyFilePath = new(@"^(?:[A-Za-z]:[\\/]|\\\\|/|MTP: ).+\.[A-Za-z0-9]{2,5}(?: :: .+)?$",
@@ -76,7 +78,7 @@ public static class LogDocument
                 { marker = true; openedPath = firstMessage; }
                 if (compact && !marker && filePath != null && firstMessage.Length == 0) marker = true;
                 if (marker) { filePath = openedPath; section++; }
-                else if (firstMessage.Contains("NxFileViewer Fork session started.", StringComparison.Ordinal))
+                else if (firstMessage.StartsWith(SessionStart, StringComparison.Ordinal))
                 { filePath = null; section++; }
                 message.Clear().Append(firstMessage);
                 raw.Clear().Append(line);
@@ -98,6 +100,33 @@ public static class LogDocument
         Finish();
         return entries;
     }
+
+    internal static (string Summary, string Details)? GetSessionInfo(IReadOnlyList<LogEntry> entries)
+    {
+        var header = entries.FirstOrDefault(entry => !entry.IsFileMarker &&
+            entry.Message.StartsWith(SessionStart, StringComparison.Ordinal));
+        if (header == null) return null;
+
+        var message = header.Message.Split('\n', 2)[0].TrimEnd('\r');
+        var fields = message[SessionStart.Length..].Split(';', StringSplitOptions.TrimEntries);
+        string? ReadField(string name)
+        {
+            var prefix = name + ": ";
+            return fields.FirstOrDefault(field => field.StartsWith(prefix, StringComparison.Ordinal))?[prefix.Length..];
+        }
+
+        var version = ReadField("Version")?.Split('+', 2)[0];
+        var platform = ReadField("Platform") ?? ReadField("OS");
+        var architecture = ReadField("Process");
+        var system = string.Join(" ", new[] { platform, architecture }.Where(value => !string.IsNullOrEmpty(value)));
+        var summary = string.Join(" · ", new[]
+        {
+            string.IsNullOrEmpty(version) ? "NxFileViewer Fork" : $"NxFileViewer Fork v{version}",
+            system, ReadField("Program delivery"), ReadField("Runtime")
+        }.Where(value => !string.IsNullOrEmpty(value)));
+        return (summary, message);
+    }
+
     public static IReadOnlyList<LogDisplayEntry> Filter(IReadOnlyList<LogEntry> entries, string? search,
         EntryLevel minimum = EntryLevel.Unknown, bool memoryOnly = false, CancellationToken token = default)
     {

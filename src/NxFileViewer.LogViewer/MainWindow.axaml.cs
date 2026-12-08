@@ -70,11 +70,19 @@ public partial class MainWindow : Window
         try
         {
             var fullPath = Path.GetFullPath(path);
-            var entries = await Task.Run(() => LogDocument.ReadFile(fullPath, cancellation.Token), cancellation.Token);
+            var (entries, session) = await Task.Run(() =>
+            {
+                var logEntries = LogDocument.ReadFile(fullPath, cancellation.Token);
+                return (logEntries, LogDocument.GetSessionInfo(logEntries));
+            }, cancellation.Token);
             if (_closed || cancellation.IsCancellationRequested || version != _loadVersion) return;
             _entries = entries;
             _path = fullPath;
             PathText.Text = fullPath;
+            LogSessionInfoText.Text = session?.Summary ?? UiText.NoSessionInfo;
+            ToolTip.SetTip(LogSessionInfoText, session is { } info
+                ? new TextBlock { Text = info.Details, MaxWidth = 540, TextWrapping = TextWrapping.Wrap }
+                : null);
             Title = Path.GetFileName(fullPath) + " · NxFileViewer Fork LogViewer";
             ReloadButton.IsEnabled = true;
             _reading = false;

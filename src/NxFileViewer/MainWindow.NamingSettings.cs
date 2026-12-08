@@ -53,19 +53,38 @@ public partial class MainWindow
         AddCharacterReplacementRow(preferences, "Windows, Linux, macOS", "/");
         AddCharacterReplacementRow(preferences, "Windows, macOS", ":");
         AddCharacterReplacementRow(preferences, _text.RenamingTool_Whitespace, " ");
+        var compatibilityLabel = _text.RenamingTool_CompatibilityReplacements;
+        NamingSettingsHost.Children.Add(new Expander
+        {
+            Header = compatibilityLabel,
+            Content = CreateCharacterReplacementEditors(
+                preferences, compatibilityLabel, FileNameCharacterRule.CompatibilityReplacements.Keys, 64)
+        });
     }
 
     private void AddCharacterReplacementRow(ViewerPreferences preferences, string label, string characters)
     {
         var row = new Grid { ColumnDefinitions = new ColumnDefinitions("158,*"), ColumnSpacing = 8 };
         row.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center });
-        var editors = new WrapPanel { Orientation = Orientation.Horizontal };
+        var editors = CreateCharacterReplacementEditors(preferences, label, characters, 36);
         Grid.SetColumn(editors, 1);
         row.Children.Add(editors);
+        NamingSettingsHost.Children.Add(row);
+    }
+
+    private WrapPanel CreateCharacterReplacementEditors(ViewerPreferences preferences, string label,
+        IEnumerable<char> characters, int replacementWidth)
+    {
+        var editors = new WrapPanel { Orientation = Orientation.Horizontal };
         foreach (var character in characters)
         {
             var rule = preferences.GetFileNameCharacterRule(character);
-            var characterLabel = character == ' ' ? "␣" : character.ToString();
+            var characterLabel = character switch
+            {
+                ' ' or '\u3000' => "␣",
+                '\u00A0' => "⍽",
+                _ => character.ToString()
+            };
             var enabled = new CheckBox
             {
                 IsChecked = rule.Enabled, MinWidth = 0, Padding = new Thickness(0),
@@ -82,22 +101,47 @@ public partial class MainWindow
                 TextAlignment = TextAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
                 Padding = new Thickness(4, 2)
             };
-            global::Avalonia.Automation.AutomationProperties.SetName(enabled, $"{label} · {characterLabel}");
+            var replacementPreview = new TextBlock
+            {
+                IsHitTestVisible = false, Margin = new Thickness(4, 0), TextAlignment = TextAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis
+            };
+            void RefreshReplacementPreview()
+            {
+                var text = replacement.Text ?? "";
+                replacementPreview.Text = text.Length == 0 ? "∅" : text.Replace(' ', '␣');
+                replacementPreview.IsVisible = !replacement.IsFocused && text.All(character => character == ' ');
+                replacementPreview.Opacity = replacement.IsEnabled ? 1 : 0.5;
+            }
+
+            var replacementField = new Grid { Children = { replacement, replacementPreview } };
+            ToolTip.SetTip(replacementField, _text.RenamingTool_ReplacementSymbolsTip);
+            replacement.TextChanged += (_, _) => RefreshReplacementPreview();
+            replacement.GotFocus += (_, _) => RefreshReplacementPreview();
+            replacement.LostFocus += (_, _) => RefreshReplacementPreview();
+            var characterDescription = $"{characterLabel} (U+{(int)character:X4})";
+            ToolTip.SetTip(symbol, characterDescription);
+            global::Avalonia.Automation.AutomationProperties.SetName(enabled, $"{label} · {characterDescription}");
             global::Avalonia.Automation.AutomationProperties.SetName(replacement, $"{characterLabel} →");
-            enabled.IsCheckedChanged += (_, _) => replacement.IsEnabled = enabled.IsChecked == true;
+            enabled.IsCheckedChanged += (_, _) =>
+            {
+                replacement.IsEnabled = enabled.IsChecked == true;
+                RefreshReplacementPreview();
+            };
+            RefreshReplacementPreview();
             var editor = new Grid
             {
-                ColumnDefinitions = new ColumnDefinitions("20,14,36"),
+                ColumnDefinitions = new ColumnDefinitions($"20,14,{replacementWidth}"),
                 ColumnSpacing = 6, Margin = new Thickness(0, 0, 16, 0)
             };
             Grid.SetColumn(symbol, 1);
-            Grid.SetColumn(replacement, 2);
+            Grid.SetColumn(replacementField, 2);
             editor.Children.Add(enabled);
             editor.Children.Add(symbol);
-            editor.Children.Add(replacement);
+            editor.Children.Add(replacementField);
             editors.Children.Add(editor);
             _fileNameCharacterEditors.Add(character, (enabled, replacement));
         }
-        NamingSettingsHost.Children.Add(row);
+        return editors;
     }
 }

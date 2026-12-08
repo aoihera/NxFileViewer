@@ -466,6 +466,7 @@ public class LocalizationKeys_DE : LocalizationKeysBase, ILocalizationKeys
     public string BatchIntegrity_MoveValid => "Fehlerfreie verschieben…";
     public string BatchIntegrity_SelectMoveDestination => "Zielordner für fehlerfreie Dateien auswählen";
     public string BatchIntegrity_Moving => "Verschiebe";
+    public string BatchIntegrity_Moved => "Verschoben";
     public string BatchIntegrity_MoveResult => "{0:N0}/{1:N0} Dateien verschoben · {2:N0} Fehler";
     public string BatchIntegrity_MoveCancelled => "Verschieben abgebrochen";
     public string MenuItem_Options => "Optionen";
@@ -787,6 +788,7 @@ public class LocalizationKeys_DE : LocalizationKeysBase, ILocalizationKeys
     public string RenamingTool_StatusUnchanged => "Unverändert";
     public string RenamingTool_StatusSimulation => "Simulation";
     public string RenamingTool_StatusRenamed => "Umbenannt";
+    public string RenamingTool_BatchResult => "{0:N0}/{1:N0} Dateien umbenannt · {2:N0} Fehler";
     public string RenamingTool_WindowTitle => "Umbenennungswerkzeug";
     public string Naming_Manual => "Manuell";
     public string Naming_Edit => "Bearbeiten…";
@@ -868,6 +870,10 @@ public class LocalizationKeys_DE : LocalizationKeysBase, ILocalizationKeys
     public string RenamingTool_InvalidWindowsCharReplacement => "Ersetze unzulässige Windows-Zeichen durch";
     public string RenamingTool_ReplaceWhiteSpaceChars => "Ersetze Leerzeichen-Zeichen";
     public string RenamingTool_Whitespace => "Leerzeichen";
+    public string RenamingTool_CompatibilityReplacements => "Kompatibilität mit älteren Programmen";
+    public string RenamingTool_DuplicateDestination => "Mehrere Dateien haben denselben Zielpfad.";
+    public string RenamingTool_DestinationExists => "Am Ziel existiert bereits eine Datei oder ein Ordner.";
+    public string RenamingTool_ReplacementSymbolsTip => "∅ = Zeichen entfernen, ␣ = Leerzeichen";
     public string RenamingTool_ReplaceWhiteSpaceCharsWith => "Ersetze Leerzeichen-Zeichen durch";
     public string RenamingTool_Simulation => "Simulation";
     public string RenamingTool_AutoCloseOpenedFile => "Geöffnete Datei automatisch schließen";

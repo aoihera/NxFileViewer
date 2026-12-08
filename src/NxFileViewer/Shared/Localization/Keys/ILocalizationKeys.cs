@@ -457,6 +457,7 @@ public interface ILocalizationKeys : ILocalizationKeysBase
     string BatchIntegrity_OpenSelected { get; }
     string BatchIntegrity_SelectMoveDestination { get; }
     string BatchIntegrity_Moving { get; }
+    string BatchIntegrity_Moved { get; }
     string BatchIntegrity_MoveResult { get; }
     string BatchIntegrity_MoveCancelled { get; }
     string MenuItem_Options { get; }
@@ -733,6 +734,7 @@ public interface ILocalizationKeys : ILocalizationKeysBase
     string RenamingTool_StatusUnchanged { get; }
     string RenamingTool_StatusSimulation { get; }
     string RenamingTool_StatusRenamed { get; }
+    string RenamingTool_BatchResult { get; }
     string RenamingTool_WindowTitle { get; }
     string Naming_Manual { get; }
     string Naming_Edit { get; }
@@ -762,6 +764,10 @@ public interface ILocalizationKeys : ILocalizationKeysBase
     string RenamingTool_InvalidWindowsCharReplacement { get; }
     string RenamingTool_ReplaceWhiteSpaceChars { get; }
     string RenamingTool_Whitespace { get; }
+    string RenamingTool_CompatibilityReplacements { get; }
+    string RenamingTool_DuplicateDestination { get; }
+    string RenamingTool_DestinationExists { get; }
+    string RenamingTool_ReplacementSymbolsTip { get; }
     string RenamingTool_ReplaceWhiteSpaceCharsWith { get; }
     string RenamingTool_Simulation { get; }
     string RenamingTool_AutoCloseOpenedFile { get; }

@@ -466,6 +466,7 @@ public class LocalizationKeys_EN : LocalizationKeysBase, ILocalizationKeys
     public string BatchIntegrity_MoveValid => "Move valid files…";
     public string BatchIntegrity_SelectMoveDestination => "Select destination for valid files";
     public string BatchIntegrity_Moving => "Moving";
+    public string BatchIntegrity_Moved => "Moved";
     public string BatchIntegrity_MoveResult => "{0:N0}/{1:N0} files moved · {2:N0} errors";
     public string BatchIntegrity_MoveCancelled => "Move cancelled";
     public string MenuItem_Options => "Options";
@@ -787,6 +788,7 @@ public class LocalizationKeys_EN : LocalizationKeysBase, ILocalizationKeys
     public string RenamingTool_StatusUnchanged => "Unchanged";
     public string RenamingTool_StatusSimulation => "Simulation";
     public string RenamingTool_StatusRenamed => "Renamed";
+    public string RenamingTool_BatchResult => "{0:N0}/{1:N0} files renamed · {2:N0} errors";
     public string RenamingTool_WindowTitle => "Renaming tool";
     public string Naming_Manual => "Manual";
     public string Naming_Edit => "Edit…";
@@ -866,6 +868,10 @@ public class LocalizationKeys_EN : LocalizationKeysBase, ILocalizationKeys
     public string RenamingTool_InvalidWindowsCharReplacement => "Replace unauthorized Windows characters with";
     public string RenamingTool_ReplaceWhiteSpaceChars => "Replace white space chars";
     public string RenamingTool_Whitespace => "Whitespace";
+    public string RenamingTool_CompatibilityReplacements => "Compatibility with older programs";
+    public string RenamingTool_DuplicateDestination => "Multiple files have the same destination path.";
+    public string RenamingTool_DestinationExists => "A file or folder already exists at the destination.";
+    public string RenamingTool_ReplacementSymbolsTip => "∅ = remove character, ␣ = space";
     public string RenamingTool_ReplaceWhiteSpaceCharsWith => "Replace white space chars with";
     public string RenamingTool_Simulation => "Simulation";
     public string RenamingTool_AutoCloseOpenedFile => "Auto close opened file";

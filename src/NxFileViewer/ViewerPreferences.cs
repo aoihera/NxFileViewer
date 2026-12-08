@@ -30,6 +30,9 @@ internal sealed record ViewerPreferences(string Language = "", string Theme = ""
         if (character == ' ')
             return new(ReplaceWhiteSpaceChars, WhiteSpaceCharsReplacement);
 
+        if (FileNameCharacterRule.CompatibilityReplacements.TryGetValue(character, out var compatibleReplacement))
+            return new(false, compatibleReplacement);
+
         var replacement = InvalidFileNameCharsReplacement == "꞉"
             ? FileNameCharacterRule.DefaultReplacement
             : InvalidFileNameCharsReplacement;

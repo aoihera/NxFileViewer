@@ -466,6 +466,7 @@ public class LocalizationKeys_FR : LocalizationKeysBase, ILocalizationKeys
     public string BatchIntegrity_MoveValid => "Déplacer les fichiers valides…";
     public string BatchIntegrity_SelectMoveDestination => "Sélectionner la destination des fichiers valides";
     public string BatchIntegrity_Moving => "Déplacement";
+    public string BatchIntegrity_Moved => "Déplacé";
     public string BatchIntegrity_MoveResult => "{0:N0}/{1:N0} fichiers déplacés · {2:N0} erreurs";
     public string BatchIntegrity_MoveCancelled => "Déplacement annulé";
     public string MenuItem_Options => "Options";
@@ -787,6 +788,7 @@ public class LocalizationKeys_FR : LocalizationKeysBase, ILocalizationKeys
     public string RenamingTool_StatusUnchanged => "Inchangé";
     public string RenamingTool_StatusSimulation => "Simulation";
     public string RenamingTool_StatusRenamed => "Renommé";
+    public string RenamingTool_BatchResult => "{0:N0}/{1:N0} fichiers renommés · {2:N0} erreurs";
     public string RenamingTool_WindowTitle => "Outil de renommage";
     public string Naming_Manual => "Manuel";
     public string Naming_Edit => "Modifier…";
@@ -867,6 +869,10 @@ public class LocalizationKeys_FR : LocalizationKeysBase, ILocalizationKeys
     public string RenamingTool_InvalidWindowsCharReplacement => "Remplacer les caractères Windows non autorisés avec";
     public string RenamingTool_ReplaceWhiteSpaceChars => "Remplacer les espaces blancs";
     public string RenamingTool_Whitespace => "Espaces blancs";
+    public string RenamingTool_CompatibilityReplacements => "Compatibilité avec les anciens programmes";
+    public string RenamingTool_DuplicateDestination => "Plusieurs fichiers ont le même chemin de destination.";
+    public string RenamingTool_DestinationExists => "Un fichier ou un dossier existe déjà à cet emplacement.";
+    public string RenamingTool_ReplacementSymbolsTip => "∅ = supprimer le caractère, ␣ = espace";
     public string RenamingTool_ReplaceWhiteSpaceCharsWith => "Remplacer les espaces blancs avec";
     public string RenamingTool_Simulation => "Simulation";
     public string RenamingTool_AutoCloseOpenedFile => "Fermer automatiquement le fichier ouvert";

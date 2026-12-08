@@ -26,6 +26,8 @@ public partial class MainWindow
         public IBrush Brush => Level switch { "ERROR" or "CRITICAL" => Brushes.Salmon, "WARN" => Brushes.Orange, _ => Brushes.LightSkyBlue };
     }
     private readonly string _sessionLogPath = Path.Combine(ViewerDataDirectory.Root, "Logs", "NxFileViewer-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N")[..8] + ".log");
+    private readonly DateTime _sessionStartedAt = DateTime.Now;
+    private bool _sessionLogStarted;
     private bool _logRetentionApplied;
     private static int LogRank(string level) => level switch { "TRACE" => 0, "DEBUG" => 1, "WARN" => 3, "ERROR" => 4, "CRITICAL" => 5, "OFF" => 6, _ => 2 };
     private readonly List<SessionMessage> _sessionMessages = new();
@@ -123,15 +125,9 @@ public partial class MainWindow
             _sessionMessages.Add(new SessionMessage(time, entries[0].Level, name, openFile));
         }
         _sessionMessages.AddRange(entries);
-        try
-        {
-            var folder = Path.GetDirectoryName(_sessionLogPath)!; Directory.CreateDirectory(folder);
-            File.AppendAllLines(_sessionLogPath, entries.Select(entry => entry.FilePath is { } path
-                ? $"{entry.Time:HH:mm:ss}  [{entry.Level}]  =====> {path} <====="
-                : entry.Text));
-            if (!_logRetentionApplied) ApplyLogRetention();
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { SettingsStatus.Text = ex.Message; }
+        AppendSessionLog(entries.Select(entry => entry.FilePath is { } path
+            ? $"{entry.Time:HH:mm:ss}  [{entry.Level}]  =====> {path} <====="
+            : entry.Text));
         if (_sessionMessages.Count > 5000) _sessionMessages.RemoveRange(0, _sessionMessages.Count - 5000);
         if (LogTab.IsSelected && !_logRefreshPending)
         {
@@ -143,6 +139,26 @@ public partial class MainWindow
             }, DispatcherPriority.Background);
         }
     }
+    private void AppendSessionLog(IEnumerable<string> lines)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(_sessionLogPath)!);
+            if (!_sessionLogStarted)
+            {
+                var header = SessionFileLog.RedactSecrets(SessionFileLog.CreateStartupMessage());
+                File.WriteAllLines(_sessionLogPath, [$"{_sessionStartedAt:HH:mm:ss}  [INFO]  {header}"]);
+                _sessionLogStarted = true;
+            }
+            File.AppendAllLines(_sessionLogPath, lines);
+            if (!_logRetentionApplied) ApplyLogRetention();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            SettingsStatus.Text = ex.Message;
+        }
+    }
+
     private void ApplyLogRetention()
     {
         var folder = Path.GetDirectoryName(_sessionLogPath)!;

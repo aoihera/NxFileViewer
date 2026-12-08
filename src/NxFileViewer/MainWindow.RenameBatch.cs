@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using System.Threading;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
+using Emignatik.NxFileViewer.Utils;
 
 namespace NxFileViewer.Avalonia;
 
@@ -20,6 +21,19 @@ public partial class MainWindow
         public string CompactSource => "QUELL::" + Path.GetRelativePath(Root, Source);
         public string? CompactDestination => Destination == null ? null :
             (TargetRoot == null ? "QUELL::" : "ZIEL::") + Path.GetRelativePath(TargetRoot ?? Root, Destination);
+    }
+
+    private RenameBatchRow[] MarkRenameDestinationCollisions(IEnumerable<RenameBatchRow> proposals)
+    {
+        var rows = proposals.ToArray();
+        var duplicates = rows.Where(row => row.CanApply).GroupBy(row => row.Destination!, StringComparer.OrdinalIgnoreCase)
+            .Where(group => group.Count() > 1).Select(group => group.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return rows.Select(row => row.CanApply && duplicates.Contains(row.Destination!)
+            ? row with
+            {
+                CanApply = false, Status = _text.RenamingTool_StatusError, Error = _text.RenamingTool_DuplicateDestination
+            }
+            : row).ToArray();
     }
 
     private void RenamePathDisplayChanged(object? sender, RoutedEventArgs e)
@@ -161,7 +175,7 @@ public partial class MainWindow
                         var available = !File.Exists(destination) && !Directory.Exists(destination);
                         proposals[index] = new RenameBatchRow(path, destination, size, modified,
                             changed ? (available ? _text.RenamingTool_StatusSimulation : _text.RenamingTool_StatusError) : _text.RenamingTool_StatusUnchanged,
-                            changed && available) { SourceRoot = sourceRoot, TargetRoot = targetRoot, Error = changed && !available ? "Target already exists." : null };
+                            changed && available) { SourceRoot = sourceRoot, TargetRoot = targetRoot, Error = changed && !available ? _text.RenamingTool_DestinationExists : null };
                     }
                     catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or LibHac.Common.LibHacException or LibHac.NSZ.NczFormatException or ZstdSharp.ZstdException or OverflowException)
                     {
@@ -171,16 +185,13 @@ public partial class MainWindow
                     var percent = (int)(100L * done / paths.Length);
                     if (percent != 100L * (done - 1) / paths.Length) progress.Report(percent);
                 });
-                var duplicates = proposals.Where(row => row.CanApply).GroupBy(row => row.Destination!, StringComparer.OrdinalIgnoreCase)
-                    .Where(group => group.Count() > 1).Select(group => group.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
-                return proposals.Select(row => row.Destination != null && duplicates.Contains(row.Destination)
-                    ? row with { CanApply = false, Status = _text.RenamingTool_StatusError } : row).ToArray();
+                return MarkRenameDestinationCollisions(proposals);
             });
             if (_closed || revision != _renameInputRevision) return;
             _renameBatch = rows;
             RenameBatchRows.ItemsSource = rows;
             RenameBatchStatus.Text = rows.Length.ToString("N0");
-            LogSessionEntries(rows.Select(row => (row.Error == null ? "INFO" : "ERROR",
+            LogSessionEntries(rows.Select(row => (row.Error == null ? "INFO" : "WARN",
                 row.Source + " -> " + row.Destination + " : " + row.Status + " " + row.Error)), _preferences.LogMinimumLevel);
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { if (!_closed) RenameBatchStatus.Text = _text.Log_SaveFileCanceled; }
@@ -210,6 +221,7 @@ public partial class MainWindow
         using var cancellation = new CancellationTokenSource();
         _renameBatchCancellation = cancellation;
         RenameBatchCancelButton.IsEnabled = true;
+        RenameBatchProgress.Maximum = 100;
         RenameBatchProgress.Value = 0;
         RenameBatchProgress.IsIndeterminate = false;
         RenameBatchProgress.IsVisible = true;
@@ -217,7 +229,11 @@ public partial class MainWindow
         RenameBatchPreviewButton.IsEnabled = RenameBatchApplyButton.IsEnabled = false;
         var rows = _renameBatch.ToArray();
         var total = rows.Count(row => row.CanApply);
+        var totalWeight = rows.Where(row => row.CanApply).Sum(row => Math.Max(1d, row.Size));
+        var processedWeight = 0d;
         var completed = 0;
+        var renamed = 0;
+        var failed = 0;
         var revision = _renameInputRevision;
         var autoClose = RenameAutoClose.IsChecked == true;
         try
@@ -227,6 +243,9 @@ public partial class MainWindow
                 cancellation.Token.ThrowIfCancellationRequested();
                 var row = rows[index];
                 if (!row.CanApply) continue;
+                var weight = Math.Max(1d, row.Size);
+                var current = $"{_text.RenamingTool_Button_Rename} {completed + 1:N0}/{total:N0} · {row.Size.ToFileSize()} · {Path.GetFileName(row.Source)}";
+                RenameBatchStatus.Text = StatusText.Text = current;
                 try
                 {
                     if (string.Equals(_openedPath, row.Source, StringComparison.OrdinalIgnoreCase))
@@ -245,19 +264,27 @@ public partial class MainWindow
                         File.Move(row.Source, row.Destination!, overwrite: false);
                     });
                     rows[index] = row with { CanApply = false, Status = _text.RenamingTool_StatusRenamed };
+                    renamed++;
+                    LogSession("INFO", $"{row.Source} -> {row.Destination} : {_text.RenamingTool_StatusRenamed}");
                     if (string.Equals(_openedPath, row.Source, StringComparison.OrdinalIgnoreCase))
                         await OpenFileAsync(row.Destination!);
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
                 {
-                    rows[index] = row with { CanApply = false, Status = ex.Message };
+                    if (rows[index].CanApply)
+                    {
+                        failed++;
+                        rows[index] = row with { CanApply = false, Status = _text.RenamingTool_StatusError, Error = ex.Message };
+                    }
+                    LogSession("WARN", $"{row.Source} -> {row.Destination} : {ex.Message}");
                 }
-                if (!_closed) RenameBatchProgress.Value = 100.0 * ++completed / total;
+                completed++;
+                processedWeight += weight;
+                if (!_closed) RenameBatchProgress.Value = 100.0 * processedWeight / totalWeight;
             }
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
-            if (!_closed) RenameBatchStatus.Text = _text.Log_SaveFileCanceled;
         }
         finally
         {
@@ -271,6 +298,10 @@ public partial class MainWindow
             _renamingBatch = false;
             if (!_closed)
             {
+                var summary = string.Format(_text.RenamingTool_BatchResult, renamed, total, failed);
+                RenameBatchStatus.Text = StatusText.Text = cancellation.IsCancellationRequested && completed < total
+                    ? $"{_text.Log_SaveFileCanceled} · {summary}"
+                    : summary;
                 RenameBatchProgress.IsVisible = false;
                 RenameBatchPreviewButton.IsEnabled = true;
             }

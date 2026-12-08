@@ -466,6 +466,7 @@ public class LocalizationKeys_ES : LocalizationKeysBase, ILocalizationKeys
     public string BatchIntegrity_MoveValid => "Mover archivos válidos…";
     public string BatchIntegrity_SelectMoveDestination => "Seleccionar destino para archivos válidos";
     public string BatchIntegrity_Moving => "Moviendo";
+    public string BatchIntegrity_Moved => "Movido";
     public string BatchIntegrity_MoveResult => "{0:N0}/{1:N0} archivos movidos · {2:N0} errores";
     public string BatchIntegrity_MoveCancelled => "Movimiento cancelado";
     public string MenuItem_Options => "Opciones";
@@ -787,6 +788,7 @@ public class LocalizationKeys_ES : LocalizationKeysBase, ILocalizationKeys
     public string RenamingTool_StatusUnchanged => "Sin cambios";
     public string RenamingTool_StatusSimulation => "Simulación";
     public string RenamingTool_StatusRenamed => "Renombrado";
+    public string RenamingTool_BatchResult => "{0:N0}/{1:N0} archivos renombrados · {2:N0} errores";
     public string RenamingTool_WindowTitle => "Herramienta de renombrado";
     public string Naming_Manual => "Manual";
     public string Naming_Edit => "Editar…";
@@ -866,6 +868,10 @@ public class LocalizationKeys_ES : LocalizationKeysBase, ILocalizationKeys
     public string RenamingTool_InvalidWindowsCharReplacement => "Carácter para reemplazar símbolos inválidos:";
     public string RenamingTool_ReplaceWhiteSpaceChars => "Reemplazar espacios en blanco";
     public string RenamingTool_Whitespace => "Espacios en blanco";
+    public string RenamingTool_CompatibilityReplacements => "Compatibilidad con programas antiguos";
+    public string RenamingTool_DuplicateDestination => "Varios archivos tienen la misma ruta de destino.";
+    public string RenamingTool_DestinationExists => "Ya existe un archivo o una carpeta en el destino.";
+    public string RenamingTool_ReplacementSymbolsTip => "∅ = eliminar carácter, ␣ = espacio";
     public string RenamingTool_ReplaceWhiteSpaceCharsWith => "Reemplazar espacios en blanco con:";
     public string RenamingTool_Simulation => "Simular";
     public string RenamingTool_AutoCloseOpenedFile => "Cerrar archivos abiertos";
