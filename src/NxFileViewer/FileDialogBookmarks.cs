@@ -56,7 +56,7 @@ internal static class FileDialogBookmarks
             var bind = locator.GetType().GetMethods(BindingFlags.Public | BindingFlags.Instance)
                 .Single(method => method.Name == "Bind" && method.IsGenericMethodDefinition && method.GetParameters().Length == 0)
                 .MakeGenericMethod(sourceType).Invoke(locator, null)!;
-            bind.GetType().GetMethod("ToConstant")!.Invoke(bind, [source]);
+            bind.GetType().GetMethod("ToConstant")!.MakeGenericMethod(sourceType).Invoke(bind, [source]);
         }
         catch (Exception) when (OperatingSystem.IsLinux())
         {

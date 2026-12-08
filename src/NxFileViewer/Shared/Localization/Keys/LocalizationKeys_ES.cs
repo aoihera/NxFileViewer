@@ -862,9 +862,10 @@ public class LocalizationKeys_ES : LocalizationKeysBase, ILocalizationKeys
     public string RenamingTool_GroupBoxNamingSettings => "Confirmación de nombrado";
     public string RenamingTool_BrowseDirTitle => "Seleccione una carpeta";
     public string RenamingTool_GroupBoxOutput => "Resultado";
-    public string RenamingTool_Miscellaneous => "Misceláneos";
+    public string RenamingTool_Miscellaneous => "Reemplazar caracteres no permitidos";
     public string RenamingTool_InvalidWindowsCharReplacement => "Carácter para reemplazar símbolos inválidos:";
     public string RenamingTool_ReplaceWhiteSpaceChars => "Reemplazar espacios en blanco";
+    public string RenamingTool_Whitespace => "Espacios en blanco";
     public string RenamingTool_ReplaceWhiteSpaceCharsWith => "Reemplazar espacios en blanco con:";
     public string RenamingTool_Simulation => "Simular";
     public string RenamingTool_AutoCloseOpenedFile => "Cerrar archivos abiertos";

@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
-using System.Text.RegularExpressions;
+using System.Text;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
@@ -154,21 +154,54 @@ public partial class MainWindow
             ["PackageVerNum"] = package.Titles.Where(title => title.Type is ContentMetaType.Application or ContentMetaType.Patch)
                 .Select(title => title.Version.Version).DefaultIfEmpty(content.Version.Version).Max().ToString()
         };
-        var replacement = _preferences.InvalidFileNameCharsReplacement;
+        var preferences = _preferences;
+        var invalidCharacters = Path.GetInvalidFileNameChars();
         var parser = new NamingPatternsParser();
         Emignatik.NxFileViewer.Services.FileRenaming.Models.Pattern parsed;
         try { parsed = section switch { "Application" => parser.ParseApplicationPattern(pattern), "Patch" => parser.ParsePatchPattern(pattern), "Addon" => parser.ParseAddonPattern(pattern), "Combined" => parser.ParseSuperPattern(pattern), _ => parser.ParseMultiPattern(pattern) }; }
         catch (Exception ex) when (ex.GetType().Namespace == "Emignatik.NxFileViewer.Services.FileRenaming.Exceptions" || ex.GetType().Namespace == "Emignatik.NxFileViewer.Tools.DelimitedTextParsing") { throw new ArgumentException(ex.Message, ex); }
         var result = string.Concat(parsed.Select(part => {
-            if (part is StaticTextPatternPart literal) return literal.Text;
+            if (part is StaticTextPatternPart literal) return ReplaceCharacters(literal.Text, isPatternLiteral: true);
             var dynamicPart = (DynamicTextPatternPart)part;
             var keyword = SerializedValueAttributeHelper.GetSerializedValue(dynamicPart.Keyword)!;
             if (!values.TryGetValue(keyword, out var value)) throw new ArgumentException("Unsupported naming keyword: " + keyword);
             value = dynamicPart.StringOperator switch { StringOperator.ToLower => value.ToLowerInvariant(), StringOperator.ToUpper => value.ToUpperInvariant(), _ => value };
-            foreach (var invalid in Path.GetInvalidFileNameChars()) value = value.Replace(invalid.ToString(), replacement);
-            return value;
+            return ReplaceCharacters(value, isPatternLiteral: false);
         }));
-        return _preferences.ReplaceWhiteSpaceChars ? Regex.Replace(result, @"\s", _ => _preferences.WhiteSpaceCharsReplacement) : result;
+        return result;
+
+        string ReplaceCharacters(string value, bool isPatternLiteral)
+        {
+            var name = new StringBuilder(value.Length);
+            foreach (var character in value)
+            {
+                if (isPatternLiteral && character is '/' or '\\')
+                {
+                    // A separator written into a template creates a subfolder.
+                    name.Append(character);
+                    continue;
+                }
+
+                if (FileNameCharacterRule.PortableInvalidCharacters.Contains(character) || char.IsWhiteSpace(character))
+                {
+                    var rule = preferences.GetFileNameCharacterRule(char.IsWhiteSpace(character) ? ' ' : character);
+                    if (rule.Enabled)
+                    {
+                        name.Append(rule.Replacement);
+                        continue;
+                    }
+                    if (character is '/' or '\\')
+                        throw new ArgumentException(_text.RenamingTool_NewName);
+                }
+
+                if (!isPatternLiteral && invalidCharacters.Contains(character) &&
+                    !FileNameCharacterRule.PortableInvalidCharacters.Contains(character))
+                    name.Append(preferences.InvalidFileNameCharsReplacement);
+                else
+                    name.Append(character);
+            }
+            return name.ToString();
+        }
     }
 
     private async void ChooseRenameFile(object? sender, RoutedEventArgs e)

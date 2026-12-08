@@ -761,6 +761,7 @@ public interface ILocalizationKeys : ILocalizationKeysBase
     string RenamingTool_Miscellaneous { get; }
     string RenamingTool_InvalidWindowsCharReplacement { get; }
     string RenamingTool_ReplaceWhiteSpaceChars { get; }
+    string RenamingTool_Whitespace { get; }
     string RenamingTool_ReplaceWhiteSpaceCharsWith { get; }
     string RenamingTool_Simulation { get; }
     string RenamingTool_AutoCloseOpenedFile { get; }

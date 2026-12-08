@@ -20,6 +20,21 @@ internal sealed record ViewerPreferences(string Language = "", string Theme = ""
     public string InvalidFileNameCharsReplacement { get; init; } = "꞉";
     public bool ReplaceWhiteSpaceChars { get; init; }
     public string WhiteSpaceCharsReplacement { get; init; } = "_";
+    public Dictionary<string, FileNameCharacterRule>? FileNameCharacterRules { get; init; }
+
+    internal FileNameCharacterRule GetFileNameCharacterRule(char character)
+    {
+        if (FileNameCharacterRules?.TryGetValue(character.ToString(), out var rule) == true)
+            return rule;
+
+        if (character == ' ')
+            return new(ReplaceWhiteSpaceChars, WhiteSpaceCharsReplacement);
+
+        var replacement = InvalidFileNameCharsReplacement == "꞉"
+            ? FileNameCharacterRule.DefaultReplacement
+            : InvalidFileNameCharsReplacement;
+        return new(true, replacement);
+    }
     public bool InjectTicketKeys { get; init; } = true;
     public bool PackageOperationsActive { get; init; } = DefaultSettings.Get<bool>("Settings", "EnablePackageOperations");
     public bool NszActive { get; init; } = true;

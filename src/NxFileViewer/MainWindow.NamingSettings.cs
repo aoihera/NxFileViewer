@@ -5,15 +5,15 @@ using System.Linq;
 using System.Text.Json;
 using Avalonia.Controls;
 using Avalonia;
+using Avalonia.Layout;
+using Avalonia.Media;
 namespace NxFileViewer.Avalonia;
 public partial class MainWindow
 {
     private IReadOnlyDictionary<string, string> _namingPatterns = new Dictionary<string, string>();
     private readonly Dictionary<string, TextBox> _patternEditors = new();
     private bool _verifyOnOpen;
-    private TextBox _invalidReplacementEditor = null!;
-    private TextBox _whiteSpaceReplacementEditor = null!;
-    private CheckBox _replaceWhiteSpaceEditor = null!;
+    private readonly Dictionary<char, (CheckBox Enabled, TextBox Replacement)> _fileNameCharacterEditors = new();
     private void LoadNamingSettings(ViewerPreferences preferences)
     {
         _namingPatterns = preferences.NamingPatterns ?? new Dictionary<string, string>();
@@ -48,15 +48,56 @@ public partial class MainWindow
             if (section is "Combined" or "MultiPackage") NamingSettingsHost.Children.Add(new TextBlock { Text = tip, TextWrapping = global::Avalonia.Media.TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 6) });
         }
         NamingSettingsHost.Children.Add(new TextBlock { Text = _text.RenamingTool_Miscellaneous, FontWeight = global::Avalonia.Media.FontWeight.Bold });
-        NamingSettingsHost.Children.Add(new TextBlock { Text = _text.RenamingTool_InvalidWindowsCharReplacement });
-        _invalidReplacementEditor = new TextBox { Text = preferences.InvalidFileNameCharsReplacement, Width = 160, HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Left };
-        NamingSettingsHost.Children.Add(_invalidReplacementEditor);
-        _replaceWhiteSpaceEditor = new CheckBox { Content = _text.RenamingTool_ReplaceWhiteSpaceChars, IsChecked = preferences.ReplaceWhiteSpaceChars };
-        NamingSettingsHost.Children.Add(_replaceWhiteSpaceEditor);
-        NamingSettingsHost.Children.Add(new TextBlock { Text = _text.RenamingTool_ReplaceWhiteSpaceCharsWith });
-        _whiteSpaceReplacementEditor = new TextBox { Text = preferences.WhiteSpaceCharsReplacement, Width = 160, HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Left };
-        NamingSettingsHost.Children.Add(_whiteSpaceReplacementEditor);
-        _whiteSpaceReplacementEditor.IsEnabled = _replaceWhiteSpaceEditor.IsChecked == true;
-        _replaceWhiteSpaceEditor.IsCheckedChanged += (_, _) => _whiteSpaceReplacementEditor.IsEnabled = _replaceWhiteSpaceEditor.IsChecked == true;
+        _fileNameCharacterEditors.Clear();
+        AddCharacterReplacementRow(preferences, "Windows", FileNameCharacterRule.WindowsOnly);
+        AddCharacterReplacementRow(preferences, "Windows, Linux, macOS", "/");
+        AddCharacterReplacementRow(preferences, "Windows, macOS", ":");
+        AddCharacterReplacementRow(preferences, _text.RenamingTool_Whitespace, " ");
+    }
+
+    private void AddCharacterReplacementRow(ViewerPreferences preferences, string label, string characters)
+    {
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("158,*"), ColumnSpacing = 8 };
+        row.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center });
+        var editors = new WrapPanel { Orientation = Orientation.Horizontal };
+        Grid.SetColumn(editors, 1);
+        row.Children.Add(editors);
+        foreach (var character in characters)
+        {
+            var rule = preferences.GetFileNameCharacterRule(character);
+            var characterLabel = character == ' ' ? "␣" : character.ToString();
+            var enabled = new CheckBox
+            {
+                IsChecked = rule.Enabled, MinWidth = 0, Padding = new Thickness(0),
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+            };
+            var symbol = new TextBlock
+            {
+                Text = characterLabel, TextAlignment = TextAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            var replacement = new TextBox
+            {
+                Text = rule.Replacement, IsEnabled = rule.Enabled, MinWidth = 0,
+                TextAlignment = TextAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
+                Padding = new Thickness(4, 2)
+            };
+            global::Avalonia.Automation.AutomationProperties.SetName(enabled, $"{label} · {characterLabel}");
+            global::Avalonia.Automation.AutomationProperties.SetName(replacement, $"{characterLabel} →");
+            enabled.IsCheckedChanged += (_, _) => replacement.IsEnabled = enabled.IsChecked == true;
+            var editor = new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitions("20,14,36"),
+                ColumnSpacing = 6, Margin = new Thickness(0, 0, 16, 0)
+            };
+            Grid.SetColumn(symbol, 1);
+            Grid.SetColumn(replacement, 2);
+            editor.Children.Add(enabled);
+            editor.Children.Add(symbol);
+            editor.Children.Add(replacement);
+            editors.Children.Add(editor);
+            _fileNameCharacterEditors.Add(character, (enabled, replacement));
+        }
+        NamingSettingsHost.Children.Add(row);
     }
 }

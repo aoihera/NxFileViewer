@@ -864,9 +864,10 @@ public class LocalizationKeys_DE : LocalizationKeysBase, ILocalizationKeys
     public string RenamingTool_GroupBoxNamingSettings => "Benennungseinstellungen";
     public string RenamingTool_BrowseDirTitle => "Verzeichnis auswählen";
     public string RenamingTool_GroupBoxOutput => "Ausgabe";
-    public string RenamingTool_Miscellaneous => "Sonstiges";
+    public string RenamingTool_Miscellaneous => "Unzulässige Zeichen ersetzen";
     public string RenamingTool_InvalidWindowsCharReplacement => "Ersetze unzulässige Windows-Zeichen durch";
     public string RenamingTool_ReplaceWhiteSpaceChars => "Ersetze Leerzeichen-Zeichen";
+    public string RenamingTool_Whitespace => "Leerzeichen";
     public string RenamingTool_ReplaceWhiteSpaceCharsWith => "Ersetze Leerzeichen-Zeichen durch";
     public string RenamingTool_Simulation => "Simulation";
     public string RenamingTool_AutoCloseOpenedFile => "Geöffnete Datei automatisch schließen";
