@@ -8,6 +8,8 @@ param(
     [bool[]]$RuntimeVariants=@($false,$true),
     [switch]$ExecutableOnly, [string]$CopyTo, [string]$CopyRuntime='win-x64',
     [Nullable[bool]]$CopyRuntimeIncludesDotNet=$null,
+    [ValidateSet('AppImage','App','Dmg')][string]$CopyNativeFormat,
+    [switch]$WaitForTestCopy,
     [switch]$SkipFirmwareHashes, [switch]$AllTargets, [switch]$NoCopy,
     [ValidateSet('AppImage','Dmg','App')][string]$NativePackage,
     [switch]$SkipAvaloniaZipMetadata, [switch]$IncludeDmg, [switch]$IncludeAppImageZip,
@@ -28,12 +30,13 @@ $projects=@(@{Project='NxFileViewer.Avalonia';Name='NxFileViewerFork';Kind='View
 $defaultRids=@('win-x64','win-x86','win-arm64','linux-x64','linux-arm64','osx-x64','osx-arm64')
 $projects=@($projects | Where-Object {$_.Kind -in $Applications})
 $nativeFormatTargets = @($FormatTargets | Where-Object { $_ -match '-(appimage|dmg|app)$' })
-if ($nativeFormatTargets.Count -and !$NativePackage) {
-    $NativePackage = if ($IsLinux) { 'AppImage' } else { 'Dmg' }
-}
-if ($NativePackage) {
-    if ($Framework -ne 'Avalonia') { throw 'Native packages require Avalonia publishing.' }
-    if ($NativePackage -eq 'AppImage') {
+$nativeFormats = @(if ($NativePackage) { $NativePackage } else {
+    foreach ($format in @('AppImage','App','Dmg')) {
+        if ($nativeFormatTargets -like "*-$format") { $format }
+    }
+})
+foreach ($format in $nativeFormats) {
+    if ($format -eq 'AppImage') {
         if (!$IsLinux) { throw 'AppImage packaging requires Linux.' }
         $nativeTool = (Get-Command appimagetool -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
         $nativeRids = @('linux-x64','linux-arm64')
@@ -43,9 +46,11 @@ if ($NativePackage) {
         $nativeRids = @('osx-x64','osx-arm64')
     }
     if (!$RuntimeIdentifiers.Count) { $RuntimeIdentifiers = $nativeRids }
-    $nativeRidsToBuild = if ($nativeFormatTargets.Count) { $nativeFormatTargets -replace '-(appimage|dmg|app)$' } else { $RuntimeIdentifiers }
+    $nativeRidsToBuild = if ($nativeFormatTargets.Count) {
+        $nativeFormatTargets | Where-Object { $_ -like "*-$format" } | ForEach-Object { $_ -replace '-(appimage|dmg|app)$' }
+    } else { $RuntimeIdentifiers }
     foreach ($rid in $nativeRidsToBuild) {
-        if ($rid -notin $nativeRids) { throw "$NativePackage packaging does not support $rid." }
+        if ($rid -notin $nativeRids) { throw "$format packaging does not support $rid." }
     }
 }
 if(!$RuntimeIdentifiers.Count){$RuntimeIdentifiers=$defaultRids}
@@ -53,17 +58,24 @@ foreach($rid in $RuntimeIdentifiers){if($rid -notin ($defaultRids + 'linux-arm')
 
 $targets = @(foreach ($rid in ($RuntimeIdentifiers | Select-Object -Unique)) {
     foreach ($variant in ($RuntimeVariants | Select-Object -Unique)) {
-        $target = [pscustomobject]@{ Rid=$rid; WithRuntime=[bool]$variant; Binary='Off'; Native='Off' }
+        $target = [pscustomobject]@{ Rid=$rid; WithRuntime=[bool]$variant; Binary='Off'; Native=[ordered]@{} }
         if ($null -ne $TargetOutputs) {
             $variantName = if ($variant) { 'WithDotNet' } else { 'WithoutDotNet' }
             if ($rid -in $FormatTargets -and $TargetOutputs.$rid.$variantName) {
                 $target.Binary = $TargetOutputs.$rid.$variantName
             }
-            $nativeKey = "$rid-$NativePackage"
-            if ($nativeKey -in $nativeFormatTargets -and $TargetOutputs.$nativeKey.$variantName) {
-                $target.Native = $TargetOutputs.$nativeKey.$variantName
+            foreach ($format in $nativeFormats) {
+                $nativeKey = "$rid-$format"
+                $mode = $TargetOutputs.$nativeKey.$variantName
+                if ($nativeKey -in $nativeFormatTargets -and $mode -and $mode -ne 'Off') {
+                    $target.Native[$format] = $mode
+                }
             }
-            if ($target.Binary -eq 'Off' -and $target.Native -eq 'Off') { continue }
+            if ($target.Binary -eq 'Off' -and !$target.Native.Count) { continue }
+        } else {
+            foreach ($format in $nativeFormats) {
+                if (!$FormatTargets.Count -or "$rid-$format" -in $nativeFormatTargets) { $target.Native[$format] = 'Default' }
+            }
         }
         $target
     }
@@ -192,11 +204,11 @@ try {
             $defaultFormat = !$FormatTargets.Count -or $rid -in $FormatTargets
             $buildZip = $defaultFormat -and $CreateZipArchives
             $buildExecutable = ($defaultFormat -and !$CreateZipArchives) -or "$rid-exe" -in $FormatTargets
-            $buildNative = $NativePackage -and (!$FormatTargets.Count -or "$rid-$NativePackage" -in $nativeFormatTargets)
+
             if ($null -ne $TargetOutputs) {
                 $buildZip = $target.Binary -in @('Zip','Both')
                 $buildExecutable = $target.Binary -in @('Folder','Both')
-                $buildNative = $target.Native -ne 'Off'
+
             }
             if ($buildZip) {
                 $zip = Join-Path $output "$name.zip"
@@ -227,24 +239,27 @@ try {
                 }
             }
             Add-PublishSizeRow $sizes $name $reportDirectory $executable $zip
-            if ($buildNative) {
+            $copyTarget = $CopyExecutableToTestDirectory -and $rid -eq $CopyRuntimeIdentifier -and $withRuntime -eq $CopyWithDotNet
+            foreach ($nativeFormat in $target.Native.Keys) {
+                $nativeMode = $target.Native[$nativeFormat]
+                $appBundle = $nativeFormat -eq 'App' -and $null -ne $TargetOutputs
                 $nativeName = $name
                 $nativeOutput = $output
                 $nativeZipSelected = $CreateZipArchives -and $app.Project -eq 'NxFileViewer.Avalonia'
-                if ($NativePackage -eq 'App') {
+                if ($nativeFormat -eq 'App') {
                     $nativeZipSelected = $false
                 }
                 if ($null -ne $TargetOutputs) {
-                    $formatName = "$name-$($NativePackage.ToLowerInvariant())"
-                    $nativeZipSelected = $target.Native -in @('Zip','Both')
-                    $nativeOutput = if ($target.Native -in @('Folder','Both')) { Join-Path $output $formatName } else { Join-Path $stage 'native-output' }
+                    $formatName = "$name-$($nativeFormat.ToLowerInvariant())"
+                    $nativeZipSelected = $nativeMode -in @('Zip','Both')
+                    $nativeOutput = if ($nativeMode -in @('Folder','Both')) { Join-Path $output $formatName } else { Join-Path $stage "$formatName-native-output" }
                     New-Item -ItemType Directory -Path $nativeOutput -Force | Out-Null
                 }
-                $nativeAsset = & (Join-Path $PSScriptRoot 'Publish-NativePackage.ps1') -Format $NativePackage -Tool $nativeTool -RuntimeIdentifier $rid -Version $appVersion -AppName $app.Name -AssetName $nativeName -PublishDirectory $publish -ExecutableName $executableName -OutputDirectory $nativeOutput -IncludeDmg:($IncludeDmg -and $NativePackage -eq 'App')
-                if ($null -eq $TargetOutputs -or $target.Native -in @('Folder','Both')) {
-                    Write-Host "$NativePackage package: $nativeAsset"
+                $nativeAsset = & (Join-Path $PSScriptRoot 'Publish-NativePackage.ps1') -Format $nativeFormat -Tool $nativeTool -RuntimeIdentifier $rid -Version $appVersion -AppName $app.Name -AssetName $nativeName -PublishDirectory $publish -ExecutableName $executableName -OutputDirectory $nativeOutput -IncludeDmg:($IncludeDmg -and $nativeFormat -eq 'App') -AppBundle:$appBundle
+                if ($null -eq $TargetOutputs -or $nativeMode -in @('Folder','Both')) {
+                    Write-Host "$nativeFormat package: $nativeAsset"
                 }
-                if ($NativePackage -eq 'AppImage' -and ($nativeZipSelected -or $IncludeAppImageZip)) {
+                if ($nativeFormat -eq 'AppImage' -and ($nativeZipSelected -or $IncludeAppImageZip)) {
                     Add-Type -AssemblyName System.IO.Compression.FileSystem
                     $fileName = "$name.AppImage.zip"
                     $entryName = "$($app.Name).AppImage"
@@ -259,12 +274,24 @@ try {
                     Move-Item -LiteralPath $stagedZip -Destination $nativeZip -Force
                     Write-Host "ZIP: $nativeZip"
                 } elseif ($nativeZipSelected) {
-                    $nativeZip = Join-Path $output "$name-$($NativePackage.ToLowerInvariant()).zip"
-                    Compress-Archive -LiteralPath $nativeAsset -DestinationPath $nativeZip -Force
+                    if ($appBundle) {
+                        $nativeZip = Join-Path $output "$name.app.zip"
+                        $stagedZip = Join-Path $stage "$name.app.zip"
+                        & /usr/bin/ditto -c -k --keepParent $nativeAsset $stagedZip
+                        if ($LASTEXITCODE -ne 0) { throw 'Archiving the macOS app failed.' }
+                        Move-Item -LiteralPath $stagedZip -Destination $nativeZip -Force
+                    } else {
+                        $nativeZip = Join-Path $output "$name-$($nativeFormat.ToLowerInvariant()).zip"
+                        Compress-Archive -LiteralPath $nativeAsset -DestinationPath $nativeZip -Force
+                    }
                     Write-Host "ZIP: $nativeZip"
                 }
+                if ($copyTarget -and $CopyNativeFormat -eq $nativeFormat) {
+                    $copyName = $app.Name + [IO.Path]::GetExtension($nativeAsset)
+                    $copies.Add([pscustomobject]@{Source=$nativeAsset;Name=$copyName})
+                }
             }
-            if ($CopyExecutableToTestDirectory -and $rid -eq $CopyRuntimeIdentifier -and $withRuntime -eq $CopyWithDotNet) {
+            if ($copyTarget -and !$CopyNativeFormat) {
                 foreach ($copy in @($CopyExecutables | Where-Object Project -eq $app.Project)) {
                     $copyName = if ([string]::IsNullOrEmpty($copy.Name)) { $executableName } else { $copy.Name }
                     $copies.Add([pscustomobject]@{Source=$executable;Name=$copyName})
@@ -280,7 +307,7 @@ try {
     }
     $reportVersion = $publishedVersions -join '_v'
     Save-PublishSizeReport $sizes (Join-Path $output "publish-sizes-v$reportVersion.txt")
-    if ($CopyExecutableToTestDirectory) { Copy-PublishExecutables $copies $TestDirectory }
+    if ($CopyExecutableToTestDirectory) { Copy-PublishExecutables $copies $TestDirectory -WaitIfBusy:$WaitForTestCopy }
 }
 finally {
     Pop-Location

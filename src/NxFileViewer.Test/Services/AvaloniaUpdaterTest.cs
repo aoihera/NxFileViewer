@@ -12,6 +12,94 @@ public sealed class AvaloniaUpdaterTest : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(),"avalonia-updater-test-"+Guid.NewGuid().ToString("N"));
     public AvaloniaUpdaterTest() => Directory.CreateDirectory(_root);
+
+    [Fact]
+    public void ReadinessForAnOlderVersionUsesATemporaryMarkerBesideTheInstallation()
+    {
+        var install = Directory.CreateDirectory(Path.Combine(_root, "install")).FullName;
+        var data = Directory.CreateDirectory(Path.Combine(_root, "data")).FullName;
+        var stage = Directory.CreateDirectory(Path.Combine(data, "Updates", "update-" + Guid.NewGuid().ToString("N"))).FullName;
+        string ready;
+        using (var signal = new AvaloniaAppUpdater.ReadySignal(stage, install))
+        {
+            ready = signal.LaunchPath;
+            Assert.StartsWith(Path.Combine(install, "Updates") + Path.DirectorySeparatorChar, ready);
+            Assert.True(AvaloniaAppUpdater.IsNativePackageReadyPath(ready, Path.Combine(install, "NxFileViewerFork.exe")));
+            File.WriteAllText(ready, "ready");
+        }
+        Assert.False(File.Exists(ready));
+        Assert.False(Directory.Exists(Path.Combine(install, "Updates")));
+        Assert.True(Directory.Exists(stage));
+    }
+
+    [Fact]
+    public void CompletedProgramBackupIsArchivedAndCanPrepareRollbackFromZip()
+    {
+        var install = Directory.CreateDirectory(Path.Combine(_root, "install")).FullName;
+        var stage = Directory.CreateDirectory(Path.Combine(install, "Updates", "update-" + Guid.NewGuid().ToString("N"))).FullName;
+        var backup = Directory.CreateDirectory(Path.Combine(stage, "backup")).FullName;
+        const string executable = "NxFileViewerFork.exe";
+        var installed = Path.Combine(install, executable);
+        var previous = Path.Combine(backup, executable);
+        File.WriteAllText(installed, "new");
+        File.WriteAllText(previous, "old");
+        var receipt = new UpdateBackup(executable, executable, [new(executable, AvaloniaAppUpdater.Hash(previous))],
+            [new(executable, AvaloniaAppUpdater.Hash(installed))]);
+        File.WriteAllText(Path.Combine(stage, "backup-complete.json"), JsonSerializer.Serialize(receipt));
+        File.WriteAllText(Path.Combine(stage, "backup-release.json"), """{"Version":"1.2.2","ReleasedAt":"2026-11-23T00:00:00Z"}""");
+
+        AvaloniaAppUpdater.ArchiveCompletedProgramBackups(install, install);
+
+        Assert.False(Directory.Exists(backup));
+        Assert.True(File.Exists(Path.Combine(stage, "NxFileViewerFork-v1.2.2-2026-11-23.zip")));
+        var job = AvaloniaAppUpdater.PrepareRollback(installed, dataRoot: install);
+        Assert.Equal("old", File.ReadAllText(Path.Combine(Path.GetDirectoryName(job)!, "payload", executable)));
+    }
+
+    [Fact]
+    public void AutomaticProgramCleanupKeepsThreeCompletedBackups()
+    {
+        var updates = Directory.CreateDirectory(Path.Combine(_root, "Updates")).FullName;
+        var stages = Enumerable.Range(0, 5).Select(index =>
+        {
+            var stage = Directory.CreateDirectory(Path.Combine(updates, "update-" + Guid.NewGuid().ToString("N"))).FullName;
+            File.WriteAllText(Path.Combine(stage, "backup-complete.json"), "{}");
+            Directory.SetLastWriteTimeUtc(stage, DateTime.UtcNow.AddDays(index - 10));
+            return stage;
+        }).ToArray();
+        var incomplete = Directory.CreateDirectory(Path.Combine(updates, "update-" + Guid.NewGuid().ToString("N"))).FullName;
+        File.WriteAllText(Path.Combine(incomplete, "backup-pending.json"), "{}");
+        File.WriteAllText(Path.Combine(incomplete, "ready"), "ready");
+
+        AvaloniaAppUpdater.TrimCompletedStages(_root, null, stages[4]);
+
+        Assert.Equal(stages.Skip(2), stages.Where(Directory.Exists));
+        Assert.True(Directory.Exists(incomplete));
+    }
+
+    [Fact]
+    public void CompletedUpdatesMoveToTheSelectedDataFolderAndRemainScopedToTheirInstallation()
+    {
+        var install = Directory.CreateDirectory(Path.Combine(_root, "install")).FullName;
+        var otherInstall = Directory.CreateDirectory(Path.Combine(_root, "other")).FullName;
+        var data = Directory.CreateDirectory(Path.Combine(_root, "data")).FullName;
+        var old = Directory.CreateDirectory(Path.Combine(install, "Updates", "update-" + Guid.NewGuid().ToString("N"))).FullName;
+        File.WriteAllText(Path.Combine(old, "ready"), "ready");
+        var unrelated = Path.Combine(install, "Updates", "unrelated.txt");
+        File.WriteAllText(unrelated, "keep");
+
+        AvaloniaAppUpdater.RelocateCompletedStages(install, data);
+
+        var migrated = Assert.Single(AvaloniaAppUpdater.CompletedStages(install, data));
+        Assert.StartsWith(Path.Combine(data, "Updates") + Path.DirectorySeparatorChar, migrated);
+        Assert.False(Directory.Exists(old));
+        Assert.True(File.Exists(unrelated));
+        Assert.Empty(AvaloniaAppUpdater.CompletedStages(otherInstall, data));
+        Assert.True(AvaloniaAppUpdater.IsReadyPath(Path.Combine(migrated, "ready"), install, data));
+        Assert.False(AvaloniaAppUpdater.IsReadyPath(Path.Combine(migrated, "ready"), otherInstall, data));
+        AvaloniaAppUpdater.CleanCompletedStages(install, [migrated], data);
+        Assert.False(Directory.Exists(migrated));
+    }
     private static byte[] Elf(bool arm=false) { var bytes=new byte[32];bytes[0]=0x7f;bytes[1]=(byte)'E';bytes[2]=(byte)'L';bytes[3]=(byte)'F';bytes[4]=2;bytes[5]=1;bytes[18]=(byte)(arm?183:62);return bytes; }
     private static MemoryStream Zip(params (string Name,byte[] Bytes)[] files)
     {
@@ -36,6 +124,23 @@ public sealed class AvaloniaUpdaterTest : IDisposable
     [InlineData("4.1.1-beta10","4.1.1-beta9",false)]
     [InlineData("4.1.1-beta10+old","4.1.1-beta10+new",false)]
     public void ComparesNumericBetaVersions(string installed,string latest,bool expected) => Assert.Equal(expected,AvaloniaAppUpdater.IsNewer(installed,latest));
+
+    [Fact]
+    public void NxForgeStartsAtOneAndCannotUpdateBackToTheLegacySeries()
+    {
+        using var release = JsonDocument.Parse("""
+            {"tag_name":"nxforge-v1.0.0","assets":[{"name":"NxFileViewerFork_v1.0.0_win-x64-with-net.zip"}]}
+            """);
+        var package = Assert.IsType<AvaloniaRelease>(
+            AvaloniaAppUpdater.SelectRelease(release.RootElement, "owner/repo", "win-x64", true));
+        Assert.Equal("v1.0.0", package.Version);
+        Assert.Contains("/nxforge-v1.0.0/", package.DownloadUrl);
+        Assert.True(package.IsNxForge);
+        Assert.True(AvaloniaAppUpdater.MeetsInstalledVersion("4.2.0", package.Version, false, package.IsNxForge));
+        Assert.False(AvaloniaAppUpdater.MeetsInstalledVersion("1.0.0", "4.2.0", true, false));
+        Assert.True(AvaloniaAppUpdater.MeetsInstalledVersion("1.0.0", "1.0.1", true, true));
+        Assert.False(AvaloniaAppUpdater.MeetsInstalledVersion("1.0.1", package.Version, true, package.IsNxForge));
+    }
     [Fact]
     public void X64SwitchFindsSameVersionWithMatchingRuntimeAndRejectsDowngrades()
     {
@@ -140,6 +245,34 @@ public sealed class AvaloniaUpdaterTest : IDisposable
         File.WriteAllText(Path.Combine(payload,exe),"tampered");
         Assert.Throws<InvalidDataException>(()=>AvaloniaAppUpdater.Apply(stage,install,job,_=>throw new Exception("must not launch")));
     }
+    [Fact]
+    public void PackageMetadataIsReadButNotInstalledAndOldMetadataIsBackedUp()
+    {
+        var stage = Path.Combine(_root, "metadata-stage");
+        var payload = Directory.CreateDirectory(Path.Combine(stage, "payload")).FullName;
+        var install = Directory.CreateDirectory(Path.Combine(_root, "metadata-install")).FullName;
+        const string previous = "NxFileViewerFork.Avalonia.exe";
+        const string executable = "NxFileViewerFork.exe";
+        string[] manifests = [AvaloniaAppUpdater.ManifestName, "nxfileviewer-package.json"];
+        File.WriteAllText(Path.Combine(install, previous), "old");
+        File.WriteAllText(Path.Combine(payload, executable), "new");
+        var package = new AvaloniaPackage(1, "Avalonia", "4.1.1-beta6", "win-x64", false, executable);
+        File.WriteAllText(Path.Combine(payload, manifests[0]), JsonSerializer.Serialize(package));
+        File.WriteAllText(Path.Combine(payload, manifests[1]), "{}");
+        foreach (var manifest in manifests) File.WriteAllText(Path.Combine(install, manifest), "old metadata");
+
+        var path = AvaloniaAppUpdater.CreateJob(stage, Path.Combine(install, previous));
+        var job = JsonSerializer.Deserialize<UpdateJob>(File.ReadAllText(path))!;
+        Assert.Equal(executable, Assert.Single(job.Files).Name);
+        AvaloniaAppUpdater.Apply(stage, install, job, _ => { });
+
+        foreach (var manifest in manifests)
+        {
+            Assert.False(File.Exists(Path.Combine(install, manifest)));
+            Assert.Equal("old metadata", File.ReadAllText(Path.Combine(stage, "backup", manifest)));
+        }
+    }
+
     [Fact]
     public void SuccessfulApplyPreservesSettingsAndStartsFromInstallDirectory()
     {

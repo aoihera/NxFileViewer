@@ -33,7 +33,7 @@ docker compose up -d --pull always
 Die Vorlage hält Einstellungen und die Support-ID im Docker-Volume `viewer-data`.
 `viewer-home` bewahrt bei Bedarf Schlüssel und weitere Benutzerdateien. Der
 Spieleordner wird unter `/games` schreibgeschützt
-eingebunden. Für Umbenennungen entferne in `compose.yaml` das Suffix `:ro` und
+eingebunden. Zum Umbenennen, Verschieben oder Löschen von Dateien entferne in `compose.yaml` das Suffix `:ro` und
 gib dem Containerbenutzer Schreibrechte auf dem Host. Für einen Prerelease
 setze `NXFV_IMAGE_TAG` in `.env` auf dessen Git-Tag.
 
@@ -45,6 +45,8 @@ Die Vorlage verwendet keine Docker-Neustartrichtlinie. Dadurch beendet
 lesen darf. Die Werte zeigt der Docker-Host mit `id -u benutzername` und
 `id -g benutzername`. Der Container verwendet diese Kennung für den Zugriff auf
 `/games`; seine eigenen Daten-Volumes werden beim Start passend eingerichtet.
+
+**Im Explorer öffnen** zeigt den Speicherort in Thunar innerhalb der noVNC-Sitzung.
 
 ## Lesezeichen im Dateidialog
 
@@ -76,7 +78,7 @@ NXFV_GAMES_DIR=/pfad/zu/spielen docker compose -f docker/compose.yaml up --build
 
 Im Browser `http://localhost:6080` öffnen. NxFileViewer sieht den
 Spieleordner unter `/games`. Der Mount ist
-schreibgeschützt. Für Umbenennungen in `compose.yaml` das Suffix `:ro`
+schreibgeschützt. Zum Umbenennen, Verschieben oder Löschen von Dateien in `compose.yaml` das Suffix `:ro`
 entfernen und dem Containerbenutzer Schreibrechte auf dem Host geben.
 
 ## Direkter Zugriff im LAN

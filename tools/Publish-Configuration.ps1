@@ -6,30 +6,29 @@ function New-PublishConfiguration {
         RuntimeIdentifiers=@('win-x64','win-x86','win-arm64','linux-x64','linux-arm64','osx-x64','osx-arm64')
         WithDotNet=$true; WithoutDotNet=$true; CreateZipArchives=$true
         TargetOutputs=$null
+        InstallSshTools=$false; InstallLocalTools=$false
+        DockerTest=[pscustomobject]@{ Enabled=$false; Host=''; Tag='local'; Variant='Ubuntu'; Authentication='Auto'; Password=''; HostKey=''; LocalGhcrTag=$false }
+        SshBuilders=[pscustomobject]@{ Linux=''; MacOS=''; LinuxTestDirectory=''; MacOSTestDirectory=''; LinuxTestEnabled=$false; MacOSTestEnabled=$false; LinuxWorkDirectory=''; MacOSWorkDirectory=''; LinuxTestFormat='Bin'; MacOSTestFormat='Dmg'; LinuxTestDotNet='Auto'; MacOSTestDotNet='Auto'; LinuxTestArchitecture='Auto'; MacOSTestArchitecture='Auto'; LinuxPassword=''; MacOSPassword=''; LinuxHostKey=''; MacOSHostKey='' }
         ExplorerOutputFormat='Zip'
         OutputDirectory='Publish'; FirmwareHashes=$true; IncludeReleaseExtras=$false; Extras=@(); Versions=[pscustomobject]@{}
-        CopyExecutables=$false; CopyDirectory='C:\tmp\NxFileViewerTest'
-        CopyRuntimeIdentifier='win-x64'; CopyWithDotNet=$false
+        CopyExecutables=$false; CopyDirectory=''
+        CopyRuntimeIdentifier='win-x64'; CopyWithDotNet=$false; CopyNativeFormat=''
     }
 }
-function New-PredefinedPublishProfiles {
-    $profiles = [ordered]@{}
-    # The tagged release workflow builds the same packages for stable and beta tags.
-    foreach ($name in @('Release','Prerelease')) {
-        $profile = New-PublishConfiguration
-        $profile.Applications = @('AvaloniaViewer','AvaloniaLogViewer')
-        $profile.OutputDirectory = "Publish/$name"
-        $profile.Extras = @('Explorer','UpdateCompatibility')
-        $profiles[$name] = $profile
-    }
-    return [pscustomobject]$profiles
+function New-DefaultPublishProfile {
+    $profile = New-PublishConfiguration
+    $targets = $profile.RuntimeIdentifiers + @('linux-arm') + @(Get-PublishFormatTargets | Where-Object { $_ -notlike '*-exe' })
+    $matrix = [ordered]@{}
+    foreach ($target in $targets) { $matrix[$target] = [pscustomobject]@{ WithDotNet='Zip'; WithoutDotNet='Zip' } }
+    $profile.Applications = @('AvaloniaViewer')
+    $profile.RuntimeIdentifiers = $targets
+    $profile.TargetOutputs = [pscustomobject]$matrix
+    $profile.Extras = @('Explorer')
+    return $profile
 }
-function Add-PredefinedPublishProfiles($Store) {
-    $presets=New-PredefinedPublishProfiles
-    foreach($property in $presets.PSObject.Properties){
-        if($null -eq $Store.Profiles.PSObject.Properties[$property.Name] -and @($Store.Profiles.PSObject.Properties).Count -lt 32){
-            $Store.Profiles | Add-Member -NotePropertyName $property.Name -NotePropertyValue $property.Value
-        }
+function Add-DefaultPublishProfile($Store) {
+    if (!$Store.Profiles.PSObject.Properties['Default'] -and @($Store.Profiles.PSObject.Properties).Count -lt 32) {
+        $Store.Profiles | Add-Member -NotePropertyName Default -NotePropertyValue (New-DefaultPublishProfile)
     }
     return $Store
 }
@@ -86,10 +85,29 @@ function Set-PublishProjectVersions([string]$RepositoryRoot, $Versions) {
         }
     }
 }
+function Protect-PublishSshPassword([string]$Password) {
+    if (!$Password) { return '' }
+    if ($Password.Length -gt 1024 -or $Password -match '[\x00\r\n]') { throw 'Invalid SSH password.' }
+    if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) { throw 'Saved SSH passwords require Windows.' }
+    $secret = ConvertTo-SecureString -String $Password -AsPlainText -Force
+    try { ConvertFrom-SecureString -SecureString $secret }
+    finally { $secret.Dispose() }
+}
+function Read-PublishSshPassword([string]$ProtectedPassword) {
+    if (!$ProtectedPassword) { return '' }
+    try {
+        $secret = ConvertTo-SecureString -String $ProtectedPassword -ErrorAction Stop
+        try { ([pscredential]::new('ssh', $secret)).GetNetworkCredential().Password }
+        finally { $secret.Dispose() }
+    } catch {
+        Write-Warning 'The saved SSH password cannot be decrypted by this Windows account. Enter it again in the Publish menu.'
+        return ''
+    }
+}
 function Get-PublishFormatTargets {
     'win-x64-exe','win-x86-exe','win-arm64-exe'
     'linux-x64-appimage','linux-arm64-appimage'
-    'osx-x64-dmg','osx-arm64-dmg'
+    'osx-x64-app','osx-arm64-app','osx-x64-dmg','osx-arm64-dmg'
 }
 
 function Get-PublishApplicationNames {
@@ -105,7 +123,7 @@ function Get-PublishOutputMatrix($Config) {
         $key = $target -replace '-exe$'
         if ($target -like '*-exe') {
             $mode = if ($Config.CreateZipArchives -and $key -in $Config.RuntimeIdentifiers) { 'Both' } else { 'Folder' }
-        } elseif ($target -match '-(appimage|dmg)$') {
+        } elseif ($target -match '-(appimage|dmg|app)$') {
             $mode = if ($Config.CreateZipArchives) { 'Both' } else { 'Folder' }
         } elseif ($Config.CreateZipArchives) {
             $mode = if ("$target-exe" -in $Config.RuntimeIdentifiers) { 'Both' } else { 'Zip' }
@@ -126,7 +144,7 @@ function Assert-PublishConfiguration($Config) {
         if ($property.Name -notin $defaults.PSObject.Properties.Name) { throw "Unknown publish setting: $($property.Name)" }
     }
     foreach ($name in $defaults.PSObject.Properties.Name) {
-        if ($name -notin @('Extras','Versions','TargetOutputs','ExplorerOutputFormat') -and $name -notin $Config.PSObject.Properties.Name) { throw "Missing publish setting: $name" }
+        if ($name -notin @('Extras','Versions','TargetOutputs','ExplorerOutputFormat','SshBuilders','CopyNativeFormat','InstallSshTools','InstallLocalTools','DockerTest') -and $name -notin $Config.PSObject.Properties.Name) { throw "Missing publish setting: $name" }
     }
     foreach ($name in @('WithDotNet','WithoutDotNet','CreateZipArchives','FirmwareHashes','CopyExecutables','CopyWithDotNet','IncludeReleaseExtras')) {
         if ($Config.$name -isnot [bool]) { throw "$name must be true or false." }
@@ -134,6 +152,72 @@ function Assert-PublishConfiguration($Config) {
     foreach ($name in @('ExplorerOutputFormat')) {
         if ($Config.PSObject.Properties[$name] -and ($Config.$name -isnot [string] -or $Config.$name -notin @('Zip','Folder','Both'))) {
             throw "Invalid $name."
+        }
+    }
+    if ($Config.PSObject.Properties['CopyNativeFormat'] -and
+        ($Config.CopyNativeFormat -isnot [string] -or $Config.CopyNativeFormat -notin @('','AppImage','App','Dmg'))) {
+        throw 'Invalid native test copy format.'
+    }
+    foreach ($name in @('InstallSshTools','InstallLocalTools')) {
+        if ($Config.PSObject.Properties[$name] -and $Config.$name -isnot [bool]) { throw "$name must be true or false." }
+    }
+    if ($Config.PSObject.Properties['SshBuilders']) {
+        if ($Config.SshBuilders -isnot [pscustomobject]) { throw 'Invalid SSH builder settings.' }
+        foreach ($entry in $Config.SshBuilders.PSObject.Properties) {
+            if ($entry.Name -in @('LinuxHostKey','MacOSHostKey')) {
+                if ($entry.Value -isnot [string] -or ($entry.Value -and $entry.Value -cnotmatch '^SHA256:[A-Za-z0-9+/]{43}$')) {
+                    throw 'Enter the verified SSH host key as SHA256:<fingerprint>.'
+                }
+                $builder = $entry.Name -replace 'HostKey$'
+                if ($entry.Value -and (!$Config.SshBuilders.$builder -or !$Config.SshBuilders."${builder}Password")) {
+                    throw "A PuTTY fingerprint for $builder requires an SSH host and password."
+                }
+                continue
+            }
+            if ($entry.Name -in @('LinuxPassword','MacOSPassword')) {
+                if ($entry.Value -isnot [string] -or $entry.Value.Length -gt 10000 -or
+                    ($entry.Value -and $entry.Value -notmatch '^01000000d08c9ddf0115d1118c7a00c04fc297eb[0-9a-f]+$')) {
+                    throw 'Invalid encrypted SSH password. Enter it in the Publish menu.'
+                }
+                $builder = $entry.Name -replace 'Password$'
+                if ($entry.Value -and !$Config.SshBuilders.$builder) { throw "Configure an SSH host for $builder before saving its password." }
+                continue
+            }
+            if ($entry.Name -in @('LinuxTestEnabled','MacOSTestEnabled')) {
+                if ($entry.Value -isnot [bool]) { throw "$($entry.Name) must be true or false." }
+                continue
+            }
+            if ($entry.Name -in @('LinuxTestArchitecture','MacOSTestArchitecture')) {
+                $architectures = if ($entry.Name -eq 'LinuxTestArchitecture') { @('Auto','x64','arm64','arm') } else { @('Auto','x64','arm64') }
+                if ($entry.Value -isnot [string] -or $entry.Value -notin $architectures) { throw "Invalid $($entry.Name)." }
+                continue
+            }
+            if ($entry.Name -in @('LinuxTestDotNet','MacOSTestDotNet')) {
+                if ($entry.Value -isnot [string] -or $entry.Value -notin @('Auto','WithDotNet','WithoutDotNet')) {
+                    throw "Invalid $($entry.Name)."
+                }
+                continue
+            }
+            if ($entry.Name -in @('LinuxTestFormat','MacOSTestFormat')) {
+                $formats = if ($entry.Name -eq 'LinuxTestFormat') { @('Bin','AppImage') } else { @('Bin','App','Dmg') }
+                if ($entry.Value -isnot [string] -or $entry.Value -notin $formats) { throw "Invalid $($entry.Name)." }
+                continue
+            }
+            if ($entry.Name -in @('LinuxTestDirectory','MacOSTestDirectory','LinuxWorkDirectory','MacOSWorkDirectory')) {
+                if ($entry.Value -isnot [string] -or $entry.Value.Length -gt 2048 -or
+                    ($entry.Value -and ($entry.Value -notmatch '^(?:/|~/)' -or $entry.Value -match '[\x00-\x1f]'))) {
+                    throw 'Enter an absolute SSH folder or a path beginning with ~/.'
+                }
+                $builder = $entry.Name -replace '(?:Test|Work)Directory$'
+                if ($entry.Name -like '*WorkDirectory' -and $entry.Value -and !$Config.SshBuilders.$builder) {
+                    throw "Configure an SSH host for $builder before setting its remote work folder."
+                }
+                continue
+            }
+            if ($entry.Name -notin @('Linux','MacOS') -or $entry.Value -isnot [string] -or
+                $entry.Value.Length -gt 255 -or ($entry.Value -and $entry.Value -notmatch '^(?:[A-Za-z0-9_][A-Za-z0-9_.-]*@)?[A-Za-z0-9][A-Za-z0-9_.-]*$')) {
+                throw 'Enter an SSH host alias or user@hostname for Linux or macOS.'
+            }
         }
     }
     if ($Config.PSObject.Properties['Extras']) {
@@ -150,7 +234,31 @@ function Assert-PublishConfiguration($Config) {
             if ($entry.Value -isnot [string] -or $entry.Value.Length -gt 100 -or $entry.Value -notmatch $pattern) { throw "Invalid version for $($entry.Name): $($entry.Value)" }
         }
     }
-    if ($Config.Applications -isnot [array] -or (!$Config.Applications.Count -and !$Config.Extras.Count) -or $Config.Applications.Count -gt 4) { throw 'Select at least one application.' }
+    if ($Config.PSObject.Properties['DockerTest']) {
+        $docker = $Config.DockerTest
+        if ($docker -isnot [pscustomobject] -or @($docker.PSObject.Properties | Where-Object Name -notin @('Enabled','Host','Tag','Variant','Authentication','Password','HostKey','LocalGhcrTag')).Count -or
+            ($docker.PSObject.Properties['LocalGhcrTag'] -and $docker.LocalGhcrTag -isnot [bool]) -or
+            $docker.Enabled -isnot [bool] -or $docker.Host -isnot [string] -or $docker.Host.Length -gt 255 -or
+            ($docker.Host -and $docker.Host -notmatch '^(?:[A-Za-z0-9_][A-Za-z0-9_.-]*@)?[A-Za-z0-9][A-Za-z0-9_.-]*$') -or
+            $docker.Tag -isnot [string] -or $docker.Tag -cnotmatch '^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$' -or
+            $docker.Variant -isnot [string] -or $docker.Variant -notin @('Ubuntu','Alpine')) {
+            throw 'Invalid Docker test image settings.'
+        }
+        if (($docker.PSObject.Properties['Authentication'] -and $docker.Authentication -notin @('Auto','Key','Password')) -or
+            ($docker.PSObject.Properties['Password'] -and ($docker.Password -isnot [string] -or $docker.Password.Length -gt 10000 -or
+             ($docker.Password -and $docker.Password -notmatch '^01000000d08c9ddf0115d1118c7a00c04fc297eb[0-9a-f]+$'))) -or
+            ($docker.PSObject.Properties['HostKey'] -and ($docker.HostKey -isnot [string] -or
+             ($docker.HostKey -and $docker.HostKey -cnotmatch '^SHA256:[A-Za-z0-9+/]{43}$')))) {
+            throw 'Invalid Docker SSH authentication settings.'
+        }
+        if ($docker.Enabled -and $docker.Authentication -eq 'Password' -and !$docker.Password) {
+            throw 'Enter the Docker SSH password.'
+        }
+        if ($docker.Enabled -and !$docker.Host -and !$Config.SshBuilders.Linux) {
+            throw 'Enter a Docker SSH host or configure the Linux SSH worker.'
+        }
+    }
+    if ($Config.Applications -isnot [array] -or (!$Config.Applications.Count -and !$Config.Extras.Count -and !$Config.DockerTest.Enabled) -or $Config.Applications.Count -gt 4) { throw 'Select at least one application.' }
     foreach ($app in $Config.Applications) { if ($app -notin $defaults.Applications) { throw "Unknown application: $app" } }
     $allowedTargets = $defaults.RuntimeIdentifiers + @('linux-arm') + @(Get-PublishFormatTargets)
     if ($Config.RuntimeIdentifiers -isnot [array] -or $Config.RuntimeIdentifiers.Count -gt $allowedTargets.Count) { throw 'Select at least one publish target.' }
@@ -174,37 +282,34 @@ function Assert-PublishConfiguration($Config) {
     } elseif ($Config.Applications.Count -and !$Config.WithDotNet -and !$Config.WithoutDotNet) {
         throw 'Select at least one .NET variant.'
     }
-    if ($Config.Applications.Count -and !$selectedTargets.Count) { throw 'Select at least one publish target.' }
-    if ($Config.Applications.Count -and @($selectedTargets | Where-Object { $_ -match '-(appimage|dmg)$' }).Count -and
+    if ($Config.Applications.Count -and !$selectedTargets.Count -and !$Config.DockerTest.Enabled) { throw 'Select at least one publish target.' }
+    if ($Config.Applications.Count -and @($selectedTargets | Where-Object { $_ -match '-(appimage|dmg|app)$' }).Count -and
         !@($Config.Applications | Where-Object { $_ -like 'Avalonia*' }).Count) { throw 'AppImage and DMG targets require an Avalonia application.' }
     foreach ($name in @('OutputDirectory','CopyDirectory','CopyRuntimeIdentifier')) {
-        if ($Config.$name -isnot [string] -or [string]::IsNullOrWhiteSpace($Config.$name) -or $Config.$name.Length -gt 2048 -or $Config.$name -match '[\x00-\x1f]') { throw "Invalid $name." }
+        if ($Config.$name -isnot [string] -or ($name -ne 'CopyDirectory' -and [string]::IsNullOrWhiteSpace($Config.$name)) -or $Config.$name.Length -gt 2048 -or $Config.$name -match '[\x00-\x1f]') { throw "Invalid $name." }
     }
     if ($Config.CopyRuntimeIdentifier -notin ($defaults.RuntimeIdentifiers + 'linux-arm')) { throw 'Invalid copy runtime.' }
-    if ($Config.CopyExecutables -and $Config.Applications.Count) {
-        $copyVariant = if ($Config.CopyWithDotNet) { 'WithDotNet' } else { 'WithoutDotNet' }
-        $copyTargets = @($selectedTargets | Where-Object { $null -eq $matrix -or $matrix.$_.$copyVariant -ne 'Off' })
-        if ($Config.CopyRuntimeIdentifier -notin @($copyTargets -replace '-(exe|appimage|dmg)$') -or
-            ($null -eq $matrix -and (($Config.CopyWithDotNet -and !$Config.WithDotNet) -or (!$Config.CopyWithDotNet -and !$Config.WithoutDotNet)))) { throw 'The copied variant must also be selected for building.' }
-    }
+
 }
 function Assert-PublishProfileName([string]$Name) {
     if ([string]::IsNullOrWhiteSpace($Name) -or $Name.Length -gt 60 -or $Name -cnotmatch '^[\p{L}\p{N}][\p{L}\p{N} ._-]*$' -or $Name -ne $Name.Trim()) { throw 'Use a profile name of 1-60 letters, numbers, spaces, dots, underscores or hyphens.' }
 }
 function Read-PublishProfileStore([string]$Path) {
     if (!(Test-Path -LiteralPath $Path)) {
-        return [pscustomobject]@{SchemaVersion=2;ActiveProfile='Release';Profiles=(New-PredefinedPublishProfiles)}
+        return [pscustomobject]@{ SchemaVersion=2; ActiveProfile='Default'; UiLanguage='en'; Profiles=[pscustomobject]@{ Default=(New-DefaultPublishProfile) } }
     }
     if ((Get-Item -LiteralPath $Path).Length -gt 65536) { throw 'Publish configuration exceeds 64 KiB.' }
     $store=Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json
     if ($store.SchemaVersion -eq 1) {
         Update-RetiredPublishProfile $store
         Assert-PublishConfiguration $store
-        return Add-PredefinedPublishProfiles ([pscustomobject]@{SchemaVersion=2;ActiveProfile='Standard';Profiles=[pscustomobject]@{Standard=$store}})
+        return Add-DefaultPublishProfile ([pscustomobject]@{SchemaVersion=2;ActiveProfile='Standard';UiLanguage='en';Profiles=[pscustomobject]@{Standard=$store}})
     }
     if ($store.SchemaVersion -ne 2 -or $store.Profiles -isnot [pscustomobject] -or
         @($store.Profiles.PSObject.Properties).Count -lt 1 -or @($store.Profiles.PSObject.Properties).Count -gt 32) { throw 'Invalid publish profile configuration.' }
-    foreach ($property in $store.PSObject.Properties) { if ($property.Name -notin @('SchemaVersion','ActiveProfile','Profiles')) { throw "Unknown profile-store setting: $($property.Name)" } }
+    foreach ($property in $store.PSObject.Properties) { if ($property.Name -notin @('SchemaVersion','ActiveProfile','Profiles','UiLanguage')) { throw "Unknown profile-store setting: $($property.Name)" } }
+    if (!$store.PSObject.Properties['UiLanguage']) { $store | Add-Member -NotePropertyName UiLanguage -NotePropertyValue 'en' }
+    if ($store.UiLanguage -isnot [string] -or $store.UiLanguage -cnotin @('en','de')) { throw 'Invalid publish UI language.' }
     Assert-PublishProfileName $store.ActiveProfile
     foreach ($property in $store.Profiles.PSObject.Properties) {
         Assert-PublishProfileName $property.Name
@@ -212,7 +317,7 @@ function Read-PublishProfileStore([string]$Path) {
         Assert-PublishConfiguration $property.Value
     }
     if ($null -eq $store.Profiles.PSObject.Properties[$store.ActiveProfile]) { throw "Active publish profile not found: $($store.ActiveProfile)" }
-    return Add-PredefinedPublishProfiles $store
+    return Add-DefaultPublishProfile $store
 }
 function Update-RetiredPublishProfile($Config) {
     if ($Config.Applications -is [array]) {
@@ -255,6 +360,14 @@ function Save-PublishConfiguration($Config,[string]$Path,[string]$Profile,[bool]
     $store.Profiles | Add-Member -NotePropertyName $Profile -NotePropertyValue $Config -Force
     if($MakeActive){$store.ActiveProfile=$Profile}
     if (@($store.Profiles.PSObject.Properties).Count -gt 32) { throw 'At most 32 publish profiles are supported.' }
+    Write-PublishProfileStore $store $Path
+}
+function Set-PublishUiLanguage([string]$Path,[ValidateSet('en','de')][string]$Language) {
+    $store = Read-PublishProfileStore $Path
+    $store.UiLanguage = $Language.ToLowerInvariant()
+    Write-PublishProfileStore $store $Path
+}
+function Write-PublishProfileStore($store,[string]$Path) {
     $json=$store | ConvertTo-Json -Depth 8
     if ([Text.Encoding]::UTF8.GetByteCount($json) -gt 65536) { throw 'Publish configuration exceeds 64 KiB.' }
     $full=[IO.Path]::GetFullPath($Path)
@@ -272,23 +385,41 @@ function Set-PublishStartProfile([string]$Path,[string]$Profile) {
     if($null -eq $entry){throw "Publish profile not found: $Profile"}
     Save-PublishConfiguration $entry.Value $Path $Profile $true
 }
-function Invoke-PublishConfiguration($Config,[string]$RepositoryRoot,[string]$Version) {
+function Invoke-PublishConfiguration($Config,[string]$RepositoryRoot,[string]$Version,[switch]$BestEffort) {
     Assert-PublishConfiguration $Config
     $runtimeVariants=@($(if($Config.WithoutDotNet){$false});$(if($Config.WithDotNet){$true}))
+    $canPromptForTestCopy = !$env:CI -and [Environment]::UserInteractive -and
+        $Host.Name -eq 'ConsoleHost' -and ![Console]::IsInputRedirected
     $matrix = $Config.TargetOutputs
     $selectedTargets = if ($null -eq $matrix) { $Config.RuntimeIdentifiers } else {
         foreach ($entry in $matrix.PSObject.Properties) {
             if ($entry.Value.WithDotNet -ne 'Off' -or $entry.Value.WithoutDotNet -ne 'Off') { $entry.Name }
         }
     }
+    $remoteTargets = @{ Linux=@(); MacOS=@() }
     $runnableTargets = @(foreach ($target in $selectedTargets) {
-        if (($target -like '*-appimage' -and !$IsLinux) -or ($target -like '*-dmg' -and !$IsMacOS)) {
-            Write-Warning "Skipping $target. AppImage builds require Linux and DMG builds require macOS. Run the saved profile on the target OS."
+        if ($BestEffort -and $IsLinux -and $target -like '*-appimage' -and !$Config.InstallLocalTools -and
+            !(Get-Command appimagetool -CommandType Application -ErrorAction SilentlyContinue)) {
+            Write-Warning "Skipping $target because appimagetool is unavailable."
+            continue
+        }
+        $builder = if ($target -like 'linux-*' -and !$IsLinux) { 'Linux' } elseif ($target -like 'osx-*' -and !$IsMacOS) { 'MacOS' }
+        if ($builder -and $Config.SshBuilders.$builder -and $Config.SshBuilders."${builder}TestEnabled" -and $Config.SshBuilders."${builder}TestDirectory") {
+            $remoteTargets[$builder] += $target
+            continue
+        }
+        if (($target -like '*-appimage' -and !$IsLinux) -or ($target -match '-(dmg|app)$' -and !$IsMacOS)) {
+
+            if ($Config.SshBuilders.$builder) {
+                $remoteTargets[$builder] += $target
+            } else {
+                Write-Warning "Skipping $target. Configure an SSH build host for $builder or run the profile there."
+            }
             continue
         }
         $target
     })
-    if (!$runnableTargets.Count -and !$Config.Extras.Count) { throw 'The selected profile has no build targets for this host.' }
+    if (!$runnableTargets.Count -and !$remoteTargets.Linux.Count -and !$remoteTargets.MacOS.Count -and !$Config.Extras.Count -and !$Config.DockerTest.Enabled) { throw 'The selected profile has no build targets for this host.' }
     $projects = Get-PublishVersionProjects
     $versions = @{}
     if (Test-Path -LiteralPath (Join-Path $RepositoryRoot 'src/NxFileViewer/NxFileViewer.csproj')) {
@@ -307,8 +438,8 @@ function Invoke-PublishConfiguration($Config,[string]$RepositoryRoot,[string]$Ve
         if(!$apps.Count){continue}
         $targets = $runnableTargets
         if (!$targets.Count) { continue }
-        $rids = @($targets -replace '-(exe|appimage|dmg)$' | Select-Object -Unique)
-        $options=@{OutputDirectory=$Config.OutputDirectory;Applications=$apps;RuntimeIdentifiers=$rids;RuntimeVariants=$runtimeVariants;AllTargets=$true;NoCopy=(!$Config.CopyExecutables);SkipFirmwareHashes=(!$Config.FirmwareHashes -or $firmwareBuilt)}
+        $rids = @($targets -replace '-(exe|appimage|dmg|app)$' | Select-Object -Unique)
+        $options=@{OutputDirectory=$Config.OutputDirectory;Applications=$apps;RuntimeIdentifiers=$rids;RuntimeVariants=$runtimeVariants;AllTargets=$true;NoCopy=$true;SkipFirmwareHashes=(!$Config.FirmwareHashes -or $firmwareBuilt)}
         if ($versions.Count) {
             $options.Version = $versions[$framework+'Viewer']
             $options.ApplicationVersions = @{}
@@ -320,17 +451,78 @@ function Invoke-PublishConfiguration($Config,[string]$RepositoryRoot,[string]$Ve
         } elseif (!$Config.CreateZipArchives) { $options.ExecutableOnly=$true }
         $options.FormatTargets = $targets
         if ($framework -eq 'Avalonia') { $options.SkipAvaloniaZipMetadata = $true }
-        if ($Config.CopyExecutables) {
+        if ($Config.CopyExecutables -and ![string]::IsNullOrWhiteSpace($Config.CopyDirectory)) {
             $copyVariant = if ($Config.CopyWithDotNet) { 'WithDotNet' } else { 'WithoutDotNet' }
             $copyTargets = @($targets | Where-Object { $null -eq $matrix -or $matrix.$_.$copyVariant -ne 'Off' })
-            if ($Config.CopyRuntimeIdentifier -in ($copyTargets -replace '-(exe|appimage|dmg)$')) {
+            $variantSelected = $null -ne $matrix -or $Config.$copyVariant
+            if ($variantSelected -and $Config.CopyRuntimeIdentifier -in ($copyTargets -replace '-(exe|appimage|dmg|app)$')) {
+                $options.NoCopy=$false
                 $options.CopyTo=$Config.CopyDirectory
                 $options.CopyRuntime=$Config.CopyRuntimeIdentifier
                 $options.CopyRuntimeIncludesDotNet=$Config.CopyWithDotNet
+                if ($canPromptForTestCopy) { $options.WaitForTestCopy = $true }
+                if ($Config.CopyNativeFormat) { $options.CopyNativeFormat = $Config.CopyNativeFormat }
+            } else {
+                Write-Warning "Skipping the local test copy: select $($Config.CopyRuntimeIdentifier) ($copyVariant) in the build matrix."
             }
+        }
+        if ($Config.InstallLocalTools) {
+            & (Join-Path $RepositoryRoot 'tools/Install-PublishLocalTools.ps1') -RepositoryRoot $RepositoryRoot -AppImage:([bool]($targets -like '*-appimage'))
         }
         & (Join-Path $RepositoryRoot 'tools/Publish-Applications.ps1') -Framework $framework @options
         if(($null -ne $matrix -or $Config.CreateZipArchives) -and $Config.FirmwareHashes){$firmwareBuilt=$true}
+    }
+    foreach ($builder in @('Linux','MacOS')) {
+        if (!$remoteTargets[$builder].Count -or !$Config.Applications.Count) { continue }
+        $remoteMatrix = [ordered]@{}
+        $sourceMatrix = Get-PublishOutputMatrix $Config
+        foreach ($target in $remoteTargets[$builder]) { $remoteMatrix[$target] = $sourceMatrix.$target }
+        $remoteConfig = New-PublishConfiguration
+        $remoteConfig.Applications = $Config.Applications
+        $remoteConfig.RuntimeIdentifiers = @($remoteMatrix.Keys)
+        $remoteConfig.TargetOutputs = [pscustomobject]$remoteMatrix
+        $remoteConfig.OutputDirectory = 'out'
+        $remoteConfig.FirmwareHashes = $Config.FirmwareHashes -and !$firmwareBuilt
+        if ($Config.Versions) { $remoteConfig.Versions = $Config.Versions }
+        $testDirectory = $Config.SshBuilders."${builder}TestDirectory"
+        if ($Config.SshBuilders."${builder}TestEnabled" -and ![string]::IsNullOrWhiteSpace($testDirectory)) {
+            $remoteConfig.CopyExecutables = $true
+            $remoteConfig.CopyDirectory = $testDirectory
+            $testFormat = $Config.SshBuilders."${builder}TestFormat"
+            if (!$testFormat -and $builder -eq 'MacOS') { $testFormat = 'Dmg' }
+            if ($testFormat -in @('AppImage','App','Dmg')) { $remoteConfig.CopyNativeFormat = $testFormat }
+        }
+        $platform = if ($builder -eq 'MacOS') { 'Darwin' } else { 'Linux' }
+        $localOutput = if ([IO.Path]::IsPathRooted($Config.OutputDirectory)) { $Config.OutputDirectory } else {
+            Join-Path $RepositoryRoot $Config.OutputDirectory
+        }
+        $protectedPassword = $Config.SshBuilders."${builder}Password"
+        $workDirectory = $Config.SshBuilders."${builder}WorkDirectory"
+        $hostKey = $Config.SshBuilders."${builder}HostKey"
+        $testDotNet = $Config.SshBuilders."${builder}TestDotNet"
+        if (!$testDotNet) { $testDotNet = 'Auto' }
+        $testArchitecture = $Config.SshBuilders."${builder}TestArchitecture"
+        if (!$testArchitecture) { $testArchitecture = 'Auto' }
+        & (Join-Path $RepositoryRoot 'tools/Publish-Ssh.ps1') -InstallMissingTools:([bool]$Config.InstallSshTools) -ProtectedPassword $protectedPassword -HostKey $hostKey -TestDotNet $testDotNet -TestArchitecture $testArchitecture -WaitForTestCopy:($canPromptForTestCopy -and $remoteConfig.CopyExecutables) -WorkDirectory $workDirectory -RepositoryRoot $RepositoryRoot -Destination $Config.SshBuilders.$builder -Platform $platform -BuildConfig $remoteConfig -OutputDirectory $localOutput -Version $Version
+        if ($remoteConfig.FirmwareHashes) { $firmwareBuilt = $true }
+    }
+    if ($Config.DockerTest.Enabled) {
+        $dockerHost = if ($Config.DockerTest.Host) { $Config.DockerTest.Host } else { $Config.SshBuilders.Linux }
+        $dockerOptions = @{
+            RepositoryRoot=$RepositoryRoot; Destination=$dockerHost; Platform='Linux'; BuildConfig=(New-PublishConfiguration)
+            OutputDirectory=$Config.OutputDirectory; DockerTag=$Config.DockerTest.Tag; DockerVariant=$Config.DockerTest.Variant
+        }
+        if ($dockerHost -ceq $Config.SshBuilders.Linux) {
+            $dockerOptions.WorkDirectory = $Config.SshBuilders.LinuxWorkDirectory
+            if (!$Config.DockerTest.Authentication -or $Config.DockerTest.Authentication -eq 'Auto') {
+                $dockerOptions.ProtectedPassword = $Config.SshBuilders.LinuxPassword
+                $dockerOptions.HostKey = $Config.SshBuilders.LinuxHostKey
+            }
+        }
+        if ($Config.DockerTest.Authentication -eq 'Password') { $dockerOptions.ProtectedPassword = $Config.DockerTest.Password }
+        if ($Config.DockerTest.HostKey) { $dockerOptions.HostKey = $Config.DockerTest.HostKey }
+        if ($Config.DockerTest.LocalGhcrTag) { $dockerOptions.DockerLocalGhcrTag = $true }
+        & (Join-Path $RepositoryRoot 'tools/Publish-Ssh.ps1') @dockerOptions
     }
     if ($Config.Extras.Count) {
         $extraOptions = @{ OutputDirectory=$Config.OutputDirectory }
@@ -345,6 +537,10 @@ function Invoke-PublishConfiguration($Config,[string]$RepositoryRoot,[string]$Ve
         foreach ($extra in @('Explorer','Metadata')) {
             $selectedExtras = if ($extra -eq 'Metadata') { $metadataExtras } elseif ($extra -in $Config.Extras) { @($extra) }
             if (!$selectedExtras) { continue }
+            if ($BestEffort -and $extra -eq 'Explorer' -and [Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
+                Write-Warning 'Skipping the Explorer package because it requires Windows.'
+                continue
+            }
             $extraOptions.Extras = @($selectedExtras)
             $outputFormat = "${extra}OutputFormat"
             if ($extra -ne 'Metadata' -and $Config.$outputFormat) { $extraOptions[$outputFormat] = $Config.$outputFormat }
@@ -360,7 +556,12 @@ function Invoke-PublishConfiguration($Config,[string]$RepositoryRoot,[string]$Ve
                     })
                 }
             }
-            & (Join-Path $RepositoryRoot 'Publish.ps1') @extraOptions
+            try {
+                & (Join-Path $RepositoryRoot 'Publish.ps1') @extraOptions
+            } catch {
+                if (!$BestEffort -or $extra -ne 'Explorer') { throw }
+                Write-Warning "Could not build the Explorer ZIP: $($_.Exception.Message)"
+            }
             $extraOptions.Remove($outputFormat)
         }
     }
@@ -374,26 +575,29 @@ function Get-PublishAutoStartRemaining([double]$ElapsedSeconds, [bool]$HasInput)
 # through module-bound methods so callbacks never depend on the caller's scope.
 function New-PublishGuiApi {
     $definitions=@{}
-    foreach($name in @('New-PublishConfiguration','Get-ViewerProjectPath','Get-PublishVersionProjects','Set-PublishProjectVersions','Get-PublishFormatTargets','Get-PublishOutputMatrix','New-PredefinedPublishProfiles','Add-PredefinedPublishProfiles','Assert-PublishConfiguration','Assert-PublishProfileName','Read-PublishProfileStore','Update-RetiredPublishProfile','Read-PublishConfiguration','Save-PublishConfiguration','Set-PublishStartProfile')) {
+    foreach($name in @('New-PublishConfiguration','Get-ViewerProjectPath','Get-PublishVersionProjects','Set-PublishProjectVersions','Protect-PublishSshPassword','Read-PublishSshPassword','Get-PublishFormatTargets','Get-PublishOutputMatrix','New-DefaultPublishProfile','Add-DefaultPublishProfile','Assert-PublishConfiguration','Assert-PublishProfileName','Read-PublishProfileStore','Update-RetiredPublishProfile','Read-PublishConfiguration','Save-PublishConfiguration','Write-PublishProfileStore','Set-PublishUiLanguage','Set-PublishStartProfile')) {
         $definitions[$name]=(Get-Command $name -CommandType Function -ErrorAction Stop).Definition
     }
     New-Module -AsCustomObject -ArgumentList $definitions -ScriptBlock {
         param($Definitions)
         foreach($name in $Definitions.Keys) { Set-Item -Path ("Function:"+$name) -Value ([scriptblock]::Create($Definitions[$name])) }
         function GetOutputMatrix($Config) { Get-PublishOutputMatrix $Config }
+        function ProtectSshPassword([string]$Password) { Protect-PublishSshPassword $Password }
+        function ReadSshPassword([string]$ProtectedPassword) { Read-PublishSshPassword $ProtectedPassword }
         function NewConfiguration { New-PublishConfiguration }
         function ValidateConfiguration($Config) { Assert-PublishConfiguration $Config }
         function WriteProjectVersions([string]$RepositoryRoot,$Versions) { Set-PublishProjectVersions $RepositoryRoot $Versions }
         function ReadConfiguration([string]$Path,[string]$Profile) { Read-PublishConfiguration $Path $Profile }
         function SaveConfiguration($Config,[string]$Path,[string]$Profile) { Save-PublishConfiguration $Config $Path $Profile $false }
         function SetStartProfile([string]$Path,[string]$Profile) { Set-PublishStartProfile $Path $Profile }
-        Export-ModuleMember -Function GetOutputMatrix,NewConfiguration,ValidateConfiguration,WriteProjectVersions,ReadConfiguration,SaveConfiguration,SetStartProfile
+        function SetUiLanguage([string]$Path,[string]$Language) { Set-PublishUiLanguage $Path $Language }
+        Export-ModuleMember -Function ProtectSshPassword,ReadSshPassword,GetOutputMatrix,NewConfiguration,ValidateConfiguration,WriteProjectVersions,ReadConfiguration,SaveConfiguration,SetStartProfile,SetUiLanguage
     }
 }
 
-function Show-PublishVersionDialog($Owner, $GuiApi, $ProjectVersions, $ProfileVersions, $BuildVersions, $VersionLabels, [string]$RepositoryRoot) {
+function Show-PublishVersionDialog($Owner, $GuiApi, $ProjectVersions, $ProfileVersions, $BuildVersions, $VersionLabels, [string]$RepositoryRoot, $Translate={ param($Text) $Text }) {
     $dialog = New-Object System.Windows.Forms.Form
-    $dialog.Text = 'Programmversionen bearbeiten'
+    $dialog.Text = & $Translate 'Programmversionen bearbeiten'
     $dialog.StartPosition = 'CenterParent'
     $dialog.ClientSize = New-Object System.Drawing.Size(755, 342)
     $dialog.FormBorderStyle = 'FixedDialog'
@@ -407,7 +611,7 @@ function Show-PublishVersionDialog($Owner, $GuiApi, $ProjectVersions, $ProfileVe
     )
     foreach ($column in $columns) {
         $header = New-Object System.Windows.Forms.Label
-        $header.Text = $column.Title
+        $header.Text = & $Translate $column.Title
         $header.SetBounds($column.X, 14, 178, 24)
         $dialog.Controls.Add($header)
     }
@@ -428,19 +632,20 @@ function Show-PublishVersionDialog($Owner, $GuiApi, $ProjectVersions, $ProfileVe
     }
 
     $hint = New-Object System.Windows.Forms.Label
-    $hint.Text = "Leere Profil- und Build-Felder erben die Version. Build hat Vorrang vor Profil und Projekt.`r`nProjektdateien werden beim Uebernehmen geschrieben. Profilwerte mit 'Profil speichern' sichern."
+    $hint.Text = (& $Translate 'Leere Profil- und Build-Felder erben die Version. Build hat Vorrang vor Profil und Projekt.') + "`r`n" +
+        (& $Translate "Projektdateien werden beim Uebernehmen geschrieben. Profilwerte mit 'Profil speichern' sichern.")
     $hint.SetBounds(16, 231, 715, 42)
     $dialog.Controls.Add($hint)
     $status = New-Object System.Windows.Forms.Label
     $status.SetBounds(16, 276, 715, 24)
     $dialog.Controls.Add($status)
     $apply = New-Object System.Windows.Forms.Button
-    $apply.Text = 'Uebernehmen'
+    $apply.Text = & $Translate 'Uebernehmen'
     $apply.SetBounds(491, 302, 110, 30)
     $dialog.Controls.Add($apply)
     $dialog.AcceptButton = $apply
     $cancel = New-Object System.Windows.Forms.Button
-    $cancel.Text = 'Abbrechen'
+    $cancel.Text = & $Translate 'Abbrechen'
     $cancel.SetBounds(621, 302, 110, 30)
     $cancel.DialogResult = [System.Windows.Forms.DialogResult]::Cancel
     $dialog.Controls.Add($cancel)
@@ -479,7 +684,7 @@ function Show-PublishVersionDialog($Owner, $GuiApi, $ProjectVersions, $ProfileVe
     }
 }
 
-function Show-PublishWorkflowDialog($Owner, [string]$RepositoryRoot) {
+function Show-PublishWorkflowDialog($Owner, [string]$RepositoryRoot, $Translate={ param($Text) $Text }) {
     . (Join-Path $RepositoryRoot 'tools/Publish-WorkflowTargets.ps1')
     $paths = @{
         BUILD_TARGETS = Join-Path $RepositoryRoot '.github/workflows/build.yml'
@@ -491,7 +696,7 @@ function Show-PublishWorkflowDialog($Owner, [string]$RepositoryRoot) {
     $targets = @(Get-WorkflowPublishTargets)
     $columns = [ordered]@{ BUILD_TARGETS='Build'; RELEASE_TARGETS='Release'; PRERELEASE_TARGETS='Prerelease' }
     $dialog = New-Object System.Windows.Forms.Form
-    $dialog.Text = 'GitHub-Workflows bearbeiten'
+    $dialog.Text = & $Translate 'GitHub-Workflows bearbeiten'
     $dialog.StartPosition = 'CenterParent'
     $dialog.ClientSize = New-Object System.Drawing.Size(595, 540)
     $dialog.FormBorderStyle = 'FixedDialog'
@@ -529,8 +734,8 @@ function Show-PublishWorkflowDialog($Owner, [string]$RepositoryRoot) {
             $x += 85
         }
         for ($i=0; $i -lt $targets.Count; $i++) {
-            $target = $targets[$i] -creplace ' without-net$', ' / ohne .NET' -creplace ' with-net$', ' / mit .NET'
-            $target = $target -creplace ' arch ', ' / Architektur: ' -creplace ' app /', ' / App (ZIP) /' -creplace ' dmg /', ' / DMG /' -creplace ' appimage /', ' / AppImage /' -creplace ' zip /', ' / Programm-ZIP /'
+            $target = $targets[$i] -creplace ' without-net$', (' / ' + (& $Translate 'ohne .NET')) -creplace ' with-net$', (' / ' + (& $Translate 'mit .NET'))
+            $target = $target -creplace ' arch ', (' / ' + (& $Translate 'Architektur') + ': ') -creplace ' app /', ' / App (ZIP) /' -creplace ' dmg /', ' / DMG /' -creplace ' appimage /', ' / AppImage /' -creplace ' zip /', (' / ' + (& $Translate 'Programm-ZIP') + ' /')
             $target = switch ($target) {
                 'compatibility win40' { '4.0.0-beta.1 bis 4.0.x / Windows-Hilfsupdater' }
                 'compatibility wpf41' { '4.1.0-beta1 bis 4.1.2-beta1 / WPF-ZIPs' }
@@ -538,18 +743,18 @@ function Show-PublishWorkflowDialog($Owner, [string]$RepositoryRoot) {
                 default { $target }
             }
             $label = New-Object System.Windows.Forms.Label
-            $label.Text = $target
+            $label.Text = & $Translate $target
             $label.SetBounds(15, (43+26*$i), 275, 24)
             $table.Controls.Add($label)
         }
         $save = New-Object System.Windows.Forms.Button
-        $save.Text = 'YAML speichern'
+        $save.Text = & $Translate 'YAML speichern'
         $save.DialogResult = 'OK'
         $save.SetBounds(285, 494, 130, 32)
         $dialog.Controls.Add($save)
         $dialog.AcceptButton = $save
         $cancel = New-Object System.Windows.Forms.Button
-        $cancel.Text = 'Abbrechen'
+        $cancel.Text = & $Translate 'Abbrechen'
         $cancel.DialogResult = 'Cancel'
         $cancel.SetBounds(425, 494, 130, 32)
         $dialog.Controls.Add($cancel)
@@ -559,7 +764,7 @@ function Show-PublishWorkflowDialog($Owner, [string]$RepositoryRoot) {
                 $selected = @{}
                 foreach ($key in $columns.Keys) {
                     $selected[$key] = @($targets | Where-Object { $fields[$key][$_].Checked })
-                    if (!$selected[$key].Count) { throw "$($columns[$key]): mindestens ein Ziel auswaehlen." }
+                    if (!$selected[$key].Count) { throw ((& $Translate '{0}: mindestens ein Ziel auswaehlen.') -f $columns[$key]) }
                 }
                 $updates = @{}
                 foreach ($key in $columns.Keys) {
@@ -586,15 +791,23 @@ function Show-PublishConfigurationMenu($Config,[string]$ConfigPath,[string]$Prof
     Add-Type -AssemblyName System.Windows.Forms
     Add-Type -AssemblyName System.Drawing
     $form=New-Object System.Windows.Forms.Form
+    $profileStore = Read-PublishProfileStore $ConfigPath
+    $locale = @{ Language=$profileStore.UiLanguage }
+    $english = Import-PowerShellDataFile -LiteralPath (Join-Path $RepositoryRoot 'tools/Publish-UiText.psd1')
+    $translate = {
+        param([string]$Text)
+        if ($locale.Language -eq 'en' -and $english.ContainsKey($Text)) { return $english[$Text] }
+        return $Text
+    }.GetNewClosure()
     $form.Text='NxFileViewer - Publish'
     $form.StartPosition='CenterScreen';$form.AutoScroll=$true
     function Add-Label($Text,$X,$Y,$Width=310) {
         $control=New-Object System.Windows.Forms.Label
-        $control.Text=$Text;$control.SetBounds($X,$Y,$Width,24);$form.Controls.Add($control)
+        $control.Text=$Text;$control.Tag=$Text;$control.SetBounds($X,$Y,$Width,24);$form.Controls.Add($control)
     }
     function Add-Check($Text,$X,$Y,$Checked) {
         $control=New-Object System.Windows.Forms.CheckBox
-        $control.Text=$Text;$control.SetBounds($X,$Y,268,26);$control.Checked=$Checked;$form.Controls.Add($control);return $control
+        $control.Text=$Text;$control.Tag=$Text;$control.SetBounds($X,$Y,268,26);$control.Checked=$Checked;$form.Controls.Add($control);return $control
     }
     function Add-Text($Text,$X,$Y,$Width=490) {
         $control=New-Object System.Windows.Forms.TextBox
@@ -613,6 +826,7 @@ function Show-PublishConfigurationMenu($Config,[string]$ConfigPath,[string]$Prof
     $form.Controls.Add($applications)
     $matrixRows = [ordered]@{}
     $outputModes = [ordered]@{ Off='Aus'; Zip='ZIP'; Folder='Ordner'; Both='ZIP + Ordner' }
+    $outputModeIndexes = @{ Off=0; Zip=1; Folder=2; Both=3 }
     $rowTop = 94
     $matrixTargets = @((New-PublishConfiguration).RuntimeIdentifiers) + @('linux-arm') + @(Get-PublishFormatTargets | Where-Object { $_ -notlike '*-exe' })
     foreach ($target in $matrixTargets) {
@@ -620,6 +834,7 @@ function Show-PublishConfigurationMenu($Config,[string]$ConfigPath,[string]$Prof
             'win-*' { "$target-exe" }
             '*-appimage' { $target }
             '*-dmg' { $target }
+            '*-app' { $target }
             'linux-arm' { 'linux-arm-bin (ARM32)' }
             default { "$target-bin" }
         }
@@ -645,7 +860,7 @@ function Show-PublishConfigurationMenu($Config,[string]$ConfigPath,[string]$Prof
         foreach ($target in $matrixRows.Keys) {
             foreach ($variant in @('WithDotNet','WithoutDotNet')) {
                 $mode = $matrix.$target.$variant
-                $matrixRows[$target][$variant].SelectedItem = if ($mode) { $outputModes[$mode] } else { $outputModes.Off }
+                $matrixRows[$target][$variant].SelectedIndex = $(if ($mode) { $outputModeIndexes[$mode] } else { 0 })
             }
         }
     }.GetNewClosure()
@@ -674,7 +889,7 @@ function Show-PublishConfigurationMenu($Config,[string]$ConfigPath,[string]$Prof
                 $format = $Value."${extra}OutputFormat"
                 $mode = if ($format) { $format } else { 'Zip' }
             }
-            $extraPackageFields[$extra].SelectedItem = $outputModes[$mode]
+            $extraPackageFields[$extra].SelectedIndex = $outputModeIndexes[$mode]
         }
     }.GetNewClosure()
     & $loadExtraPackageFormats $Config
@@ -711,17 +926,7 @@ function Show-PublishConfigurationMenu($Config,[string]$ConfigPath,[string]$Prof
     $foldersTop = [Math]::Max($rowTop+32, $extraNotesTop+68)
     Add-Label 'Ausgabeordner' 16 $foldersTop 460
     $output=Add-Text $Config.OutputDirectory 16 ($foldersTop+22) 460
-    $copy=Add-Check 'Programmdateien in Testordner kopieren' 496 $foldersTop $Config.CopyExecutables
-    $copyFolder=Add-Text $Config.CopyDirectory 496 ($foldersTop+22) 492
-    Add-Label 'Variante fuer den Testordner' 496 ($foldersTop+54) 180
-    $copyRid=New-Object System.Windows.Forms.ComboBox
-    $copyRid.DropDownStyle='DropDownList';$copyRid.SetBounds(680,($foldersTop+50),132,26)
-    foreach($item in ((New-PublishConfiguration).RuntimeIdentifiers + 'linux-arm')){[void]$copyRid.Items.Add($item)}
-    $copyRid.SelectedItem=$Config.CopyRuntimeIdentifier;$form.Controls.Add($copyRid)
-    $copyNet=Add-Check 'Mit .NET' 828 ($foldersTop+50) $Config.CopyWithDotNet
-    $copyNet.Width = 160
-
-    $versionsTop = $foldersTop + 83
+    $versionsTop = $foldersTop + 58
     Add-Label 'Versionsuebersicht' 16 $versionsTop 200
     $editVersions = New-Object System.Windows.Forms.Button
     $editVersions.Text = 'Versionen bearbeiten...'
@@ -762,7 +967,230 @@ function Show-PublishConfigurationMenu($Config,[string]$ConfigPath,[string]$Prof
     }.GetNewClosure()
     & $refreshVersions
     $versionDialog = ${function:Show-PublishVersionDialog}
-    Add-Label ('Konfiguration: '+$ConfigPath) 16 ($y+8) 972
+    $sshStart = $form.Controls.Count
+    Add-Label 'Linux per SSH (AppImage)' 16 ($y+5) 470
+    Add-Label 'macOS per SSH (.app / DMG)' 510 ($y+5) 478
+    $linuxSsh = Add-Text $Config.SshBuilders.Linux 16 ($y+28) 470
+    $macSsh = Add-Text $Config.SshBuilders.MacOS 510 ($y+28) 478
+    Add-Label 'Linux-SSH-Passwort (optional)' 16 ($y+109) 470
+    Add-Label 'macOS-SSH-Passwort (optional)' 510 ($y+109) 478
+    $linuxPassword = Add-Text ($guiApi.ReadSshPassword($Config.SshBuilders.LinuxPassword)) 16 ($y+132) 470
+    $macPassword = Add-Text ($guiApi.ReadSshPassword($Config.SshBuilders.MacOSPassword)) 510 ($y+132) 478
+    $linuxPassword.UseSystemPasswordChar = $true
+    $macPassword.UseSystemPasswordChar = $true
+
+
+    Add-Label 'SSH-Arbeitsordner auf Linux (optional)' 16 ($y+161) 470
+    Add-Label 'SSH-Arbeitsordner auf macOS (optional)' 510 ($y+161) 478
+    $linuxWorkDir = Add-Text $Config.SshBuilders.LinuxWorkDirectory 16 ($y+184) 470
+    $macWorkDir = Add-Text $Config.SshBuilders.MacOSWorkDirectory 510 ($y+184) 478
+    Add-Label 'Gepruefter SSH-Fingerabdruck Linux (PuTTY)' 16 ($y+213) 470
+    Add-Label 'Gepruefter SSH-Fingerabdruck macOS (PuTTY)' 510 ($y+213) 478
+    $linuxHostKey = Add-Text $Config.SshBuilders.LinuxHostKey 16 ($y+236) 470
+    $macHostKey = Add-Text $Config.SshBuilders.MacOSHostKey 510 ($y+236) 478
+    $linuxSsh.Add_TextChanged({ $linuxPassword.Clear(); $linuxHostKey.Clear() }.GetNewClosure())
+    $macSsh.Add_TextChanged({ $macPassword.Clear(); $macHostKey.Clear() }.GetNewClosure())
+    $installSshTools = Add-Check 'Fehlende SSH-Build-Tools installieren' 16 ($y+262) ([bool]$Config.InstallSshTools)
+    $installSshTools.Width = 470
+    $installLocalTools = Add-Check 'Fehlende lokale Build-Tools installieren' 510 ($y+262) ([bool]$Config.InstallLocalTools)
+    $installLocalTools.Width = 478
+    $sshControls = @($form.Controls | Select-Object -Skip $sshStart | Where-Object { $_ -ne $installLocalTools })
+    $sectionTop = $y + 6
+    $sshPanel = New-Object System.Windows.Forms.Panel
+    $sshPanel.SetBounds(0,0,1004,242)
+    foreach ($control in $sshControls) {
+        $control.Top -= $y + $(if ($control.Top -ge $y+109) { 52 } else { 0 })
+        $sshPanel.Controls.Add($control)
+    }
+    $form.Controls.Add($sshPanel)
+
+    $testPanel = New-Object System.Windows.Forms.Panel
+    $testPanel.SetBounds(0,0,1004,183)
+    $testStart = $form.Controls.Count
+    Add-Label 'System' 16 2 120
+    Add-Label 'Testordner (optional)' 146 2 410
+    Add-Label 'Architektur' 566 2 118
+    Add-Label 'Format' 694 2 122
+    Add-Label '.NET-Variante' 826 2 160
+    $testDotNetOptions = @('Auto','WithDotNet','WithoutDotNet')
+    function Add-TestCopyRow($Name,$Y,$Enabled,$Path,$Architectures,$Formats,$DotNetLabels) {
+        $check = Add-Check $Name 16 $Y $Enabled
+        $check.Width = 125
+        $folder = Add-Text $Path 146 $Y 410
+        $folder.AccessibleName = "$Name-Testordner"
+        $architecture = New-Object System.Windows.Forms.ComboBox
+        $architecture.DropDownStyle = 'DropDownList'
+        $architecture.AccessibleName = "$Name-Testarchitektur"
+        $architecture.SetBounds(566,$Y,118,26)
+        $architecture.Items.AddRange($Architectures)
+        $architecture.SelectedIndex = 0
+        $form.Controls.Add($architecture)
+        $format = New-Object System.Windows.Forms.ComboBox
+        $format.DropDownStyle = 'DropDownList'
+        $format.AccessibleName = "$Name-Testformat"
+        $format.SetBounds(694,$Y,122,26)
+        $format.Items.AddRange($Formats)
+        $format.SelectedIndex = 0
+        $form.Controls.Add($format)
+        $dotNet = New-Object System.Windows.Forms.ComboBox
+        $dotNet.DropDownStyle = 'DropDownList'
+        $dotNet.AccessibleName = "$Name-Testkopie .NET"
+        $dotNet.SetBounds(826,$Y,162,26)
+        $dotNet.Items.AddRange($DotNetLabels)
+        $dotNet.SelectedIndex = 0
+        $form.Controls.Add($dotNet)
+        Add-Label '' 146 ($Y+27) 842
+        $hint = $form.Controls[$form.Controls.Count-1]
+        return @{ Check=$check; Folder=$folder; Architecture=$architecture; Format=$format; DotNet=$dotNet; Hint=$hint }
+    }
+    $windowsTest = Add-TestCopyRow 'Windows' 26 $Config.CopyExecutables $Config.CopyDirectory @('win-x64','win-x86','win-arm64') @('EXE') @('Mit .NET','Ohne .NET')
+    $linuxTest = Add-TestCopyRow 'Linux' 78 ([bool]$Config.SshBuilders.LinuxTestEnabled) $Config.SshBuilders.LinuxTestDirectory @('Automatisch','x64','arm64','arm') @('BIN','AppImage') @('Automatisch','Mit .NET','Ohne .NET')
+    $macTest = Add-TestCopyRow 'macOS' 130 ([bool]$Config.SshBuilders.MacOSTestEnabled) $Config.SshBuilders.MacOSTestDirectory @('Automatisch','x64','arm64') @('BIN','.app','DMG') @('Automatisch','Mit .NET','Ohne .NET')
+    $testControls = @($form.Controls | Select-Object -Skip $testStart)
+    foreach ($control in $testControls) { $testPanel.Controls.Add($control) }
+    $form.Controls.Add($testPanel)
+
+    $dockerPanel = New-Object System.Windows.Forms.Panel
+    $dockerPanel.SetBounds(0,0,1004,163)
+    $dockerStart = $form.Controls.Count
+    Add-Label 'Docker-Host (optional, sonst Linux-Worker)' 146 2 375
+    Add-Label 'Tag fuer nxfileviewer-test' 532 2 280
+    Add-Label 'Basisimage' 826 2 162
+    $dockerEnabled = Add-Check 'Docker-Testimage' 16 24 ([bool]$Config.DockerTest.Enabled)
+    $dockerEnabled.Width = 125
+    $dockerHost = Add-Text $Config.DockerTest.Host 146 24 374
+    $dockerTag = Add-Text 'local' 532 24 284
+    if ($Config.DockerTest.Tag) { $dockerTag.Text = $Config.DockerTest.Tag }
+    $dockerVariant = New-Object System.Windows.Forms.ComboBox
+    $dockerVariant.DropDownStyle = 'DropDownList'
+    $dockerVariant.AccessibleName = 'Docker-Basisimage'
+    $dockerVariant.SetBounds(826,24,162,26)
+    $dockerVariant.Items.AddRange(@('Ubuntu','Alpine'))
+    $dockerVariant.SelectedItem = if ($Config.DockerTest.Variant) { $Config.DockerTest.Variant } else { 'Ubuntu' }
+    $form.Controls.Add($dockerVariant)
+    Add-Label 'SSH-Anmeldung' 16 53 224
+    $dockerAuth = New-Object System.Windows.Forms.ComboBox
+    $dockerAuth.DropDownStyle = 'DropDownList'
+    $dockerAuth.SetBounds(16,75,224,26)
+    $dockerAuth.Items.AddRange(@('Automatisch','Schluessel / Agent','Passwort'))
+    $dockerAuthModes = @('Auto','Key','Password')
+    $form.Controls.Add($dockerAuth)
+    Add-Label 'SSH-Passwort' 250 53 308
+    $dockerPassword = Add-Text '' 250 75 308
+    $dockerPassword.UseSystemPasswordChar = $true
+    Add-Label 'Gepruefter SSH-Fingerabdruck (SHA256)' 568 53 420
+    $dockerHostKey = Add-Text '' 568 75 420
+    $dockerLocalGhcrTag = Add-Check 'GHCR-Tag :local nur im Docker-Host setzen' 16 104 ([bool]$Config.DockerTest.LocalGhcrTag)
+    $dockerLocalGhcrTag.Width = 680
+    Add-Label '' 16 132 972
+    $dockerHint = $form.Controls[$form.Controls.Count-1]
+    $dockerControls = @($form.Controls | Select-Object -Skip $dockerStart)
+    foreach ($control in $dockerControls) { $dockerPanel.Controls.Add($control) }
+    $form.Controls.Add($dockerPanel)
+
+    $loadTestCopies = {
+        param($value)
+        $windowsTest.Check.Checked = $value.CopyExecutables
+        $windowsTest.Folder.Text = $value.CopyDirectory
+        if ($value.CopyRuntimeIdentifier -notin $windowsTest.Architecture.Items) {
+            [void]$windowsTest.Architecture.Items.Add($value.CopyRuntimeIdentifier)
+        }
+        $windowsTest.Architecture.SelectedItem = $value.CopyRuntimeIdentifier
+        $windowsTest.DotNet.SelectedIndex = if ($value.CopyWithDotNet) { 0 } else { 1 }
+        $linuxTest.Architecture.SelectedItem = if ($value.SshBuilders.LinuxTestArchitecture -in @('x64','arm64','arm')) { $value.SshBuilders.LinuxTestArchitecture } else { 'Automatisch' }
+        $linuxTest.Check.Checked = [bool]$value.SshBuilders.LinuxTestEnabled
+        $linuxTest.Folder.Text = $value.SshBuilders.LinuxTestDirectory
+        $linuxTest.Format.SelectedIndex = if ($value.SshBuilders.LinuxTestFormat -eq 'AppImage') { 1 } else { 0 }
+        $linuxTest.DotNet.SelectedIndex = [Math]::Max(0,[Array]::IndexOf($testDotNetOptions,$value.SshBuilders.LinuxTestDotNet))
+        $macTest.Architecture.SelectedItem = if ($value.SshBuilders.MacOSTestArchitecture -in @('x64','arm64')) { $value.SshBuilders.MacOSTestArchitecture } else { 'Automatisch' }
+        $macTest.Check.Checked = [bool]$value.SshBuilders.MacOSTestEnabled
+        $macTest.Folder.Text = $value.SshBuilders.MacOSTestDirectory
+        $macTest.Format.SelectedIndex = switch ($value.SshBuilders.MacOSTestFormat) { Bin { 0 } App { 1 } default { 2 } }
+        $macTest.DotNet.SelectedIndex = [Math]::Max(0,[Array]::IndexOf($testDotNetOptions,$value.SshBuilders.MacOSTestDotNet))
+        $dockerEnabled.Checked = [bool]$value.DockerTest.Enabled
+        $dockerLocalGhcrTag.Checked = [bool]$value.DockerTest.LocalGhcrTag
+        $dockerHost.Text = $value.DockerTest.Host
+        $dockerTag.Text = if ($value.DockerTest.Tag) { $value.DockerTest.Tag } else { 'local' }
+        $dockerVariant.SelectedItem = if ($value.DockerTest.Variant) { $value.DockerTest.Variant } else { 'Ubuntu' }
+        $dockerAuth.SelectedIndex = [Math]::Max(0,[Array]::IndexOf($dockerAuthModes,$value.DockerTest.Authentication))
+        $dockerPassword.Text = $guiApi.ReadSshPassword($value.DockerTest.Password)
+        $dockerHostKey.Text = $value.DockerTest.HostKey
+    }.GetNewClosure()
+    & $loadTestCopies $Config
+    $testRows = @(
+        @{ Row=$windowsTest; HostField=$null; Prefix='' },
+        @{ Row=$linuxTest; HostField=$linuxSsh; Prefix='linux-' },
+        @{ Row=$macTest; HostField=$macSsh; Prefix='osx-' }
+    )
+    $refreshTestHints = {
+        foreach ($entry in $testRows) {
+            $row = $entry.Row
+            $row.Hint.Text = ''
+            $row.Folder.Enabled = $row.Architecture.Enabled = $row.Format.Enabled = $row.DotNet.Enabled = $row.Check.Checked
+            if (!$row.Check.Checked) { continue }
+
+            $variant = $row.DotNet.SelectedItem
+            $variantIndex = $row.DotNet.SelectedIndex + $(if (!$entry.HostField) { 1 } else { 0 })
+            $variants = switch ($variantIndex) {
+                1 { 'WithDotNet' }
+                2 { 'WithoutDotNet' }
+                default { 'WithDotNet'; 'WithoutDotNet' }
+            }
+            $format = [string]$row.Format.SelectedItem
+            $architecture = [string]$row.Architecture.SelectedItem
+            $targets = if (!$entry.HostField) {
+                @($matrixRows.Keys | Where-Object { ($_ -replace '-(appimage|app|dmg)$') -eq $architecture })
+            } else {
+                $suffix = switch ($format) { 'AppImage' { '-appimage' }; '.app' { '-app' }; 'DMG' { '-dmg' }; default { '' } }
+                @($matrixRows.Keys | Where-Object {
+                    $_ -like "$($entry.Prefix)*$suffix" -and
+                    ($row.Architecture.SelectedIndex -eq 0 -or ($_ -replace '-(appimage|app|dmg)$') -eq "$($entry.Prefix)$architecture")
+                })
+            }
+            $hasTarget = $false
+            foreach ($target in $targets) {
+                foreach ($key in $variants) {
+                    if ($matrixRows[$target].$key.SelectedIndex -gt 0) { $hasTarget = $true }
+                }
+            }
+            $notes = @(
+                if ([string]::IsNullOrWhiteSpace($row.Folder.Text)) { & $translate 'Testordner fehlt.' }
+                if ($entry.HostField -and [string]::IsNullOrWhiteSpace($entry.HostField.Text)) { & $translate 'SSH-Host fehlt.' }
+                if (!$hasTarget) { (& $translate 'Build-Matrix: {0} / {1} ({2}) aktivieren.') -f $architecture,$format,$variant }
+            )
+            $row.Hint.Text = $notes -join ' '
+        }
+        $dockerHost.Enabled = $dockerTag.Enabled = $dockerVariant.Enabled = $dockerAuth.Enabled = $dockerHostKey.Enabled = $dockerEnabled.Checked
+        $dockerPassword.Enabled = $dockerEnabled.Checked -and $dockerAuth.SelectedIndex -eq 2
+        $dockerHint.Text = if ($dockerEnabled.Checked) {
+            if (!$dockerHost.Text.Trim() -and !$linuxSsh.Text.Trim()) { & $translate 'Docker-Host oder Linux-SSH-Worker fehlt.' }
+            elseif ($dockerTag.Text.Trim() -cnotmatch '^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$') { & $translate 'Ungueltiger Docker-Test-Tag.' }
+            elseif ($dockerAuth.SelectedIndex -eq 2 -and !$dockerPassword.Text) { & $translate 'SSH-Passwort fehlt.' }
+            elseif ($dockerHostKey.Text.Trim() -and $dockerHostKey.Text.Trim() -cnotmatch '^SHA256:[A-Za-z0-9+/]{43}$') { & $translate 'SSH-Fingerabdruck muss mit SHA256: beginnen und vollstaendig sein.' }
+            else { '' }
+        }
+    }.GetNewClosure()
+    & $refreshTestHints
+    $sshPanel.Visible = $false
+    $testPanel.Visible = $false
+    $dockerPanel.Visible = $false
+
+    $installLocalTools.Left = 510
+    $installLocalTools.Top = $foldersTop+18
+    $sshToggle = New-Object System.Windows.Forms.Button
+    $sshToggle.SetBounds(16,$sectionTop,972,30)
+    $form.Controls.Add($sshToggle)
+    $testToggle = New-Object System.Windows.Forms.Button
+    $testToggle.SetBounds(16,($sectionTop+34),972,30)
+    $form.Controls.Add($testToggle)
+
+    $dockerToggle = New-Object System.Windows.Forms.Button
+    $dockerToggle.SetBounds(16,($sectionTop+68),972,30)
+    $form.Controls.Add($dockerToggle)
+
+    $y = $sectionTop + 102
+    Add-Label 'Konfiguration:' 16 ($y+8) 972
+    $configLabel = $form.Controls[$form.Controls.Count-1]
     $status=New-Object System.Windows.Forms.Label
     $status.SetBounds(16,($y+30),972,30);$form.Controls.Add($status)
     $buttonsTop = $status.Bottom
@@ -772,7 +1200,7 @@ function Show-PublishConfigurationMenu($Config,[string]$ConfigPath,[string]$Prof
     $form.Controls.Add($editWorkflows)
 
     Add-Label 'Auswahlprofil / neuer Profilname' 16 6 620
-    $profileStore=Read-PublishProfileStore $ConfigPath
+
     if(!$Profile){$Profile=$profileStore.ActiveProfile}
     $profileBox=New-Object System.Windows.Forms.ComboBox
     $profileBox.SetBounds(16,30,620,26);$profileBox.DropDownStyle='DropDown'
@@ -794,10 +1222,21 @@ function Show-PublishConfigurationMenu($Config,[string]$ConfigPath,[string]$Prof
             $versionState.Profile = $value.Versions
             $versionState.Build = [pscustomobject]$commandLineVersions
             & $refreshVersions
-            $output.Text=$value.OutputDirectory;$copy.Checked=$value.CopyExecutables;$copyFolder.Text=$value.CopyDirectory
-            $copyRid.SelectedItem=$value.CopyRuntimeIdentifier;$copyNet.Checked=$value.CopyWithDotNet
+            $linuxSsh.Text = $value.SshBuilders.Linux
+            $macSsh.Text = $value.SshBuilders.MacOS
+            $linuxPassword.Text = $guiApi.ReadSshPassword($value.SshBuilders.LinuxPassword)
+            $macPassword.Text = $guiApi.ReadSshPassword($value.SshBuilders.MacOSPassword)
+            $linuxHostKey.Text = $value.SshBuilders.LinuxHostKey
+            $macHostKey.Text = $value.SshBuilders.MacOSHostKey
+            $installSshTools.Checked = [bool]$value.InstallSshTools
+            $installLocalTools.Checked = [bool]$value.InstallLocalTools
+            $linuxWorkDir.Text = $value.SshBuilders.LinuxWorkDirectory
+            $macWorkDir.Text = $value.SshBuilders.MacOSWorkDirectory
+            $output.Text = $value.OutputDirectory
+            & $loadTestCopies $value
+            & $refreshTestHints
             $form.Text="NxFileViewer - Publish - $($profileBox.Text)"
-            $status.Text="Profil '$($profileBox.Text)' geladen. Bauen startet die Auswahl."
+            $status.Text = (& $translate "Profil '{0}' geladen. Bauen startet die Auswahl.") -f $profileBox.Text
         }catch{$status.Text=$_.Exception.GetBaseException().Message}
     }.GetNewClosure()
     $profileBox.Add_SelectedIndexChanged({if($profileBox.SelectedIndex -ge 0){& $loadProfile}}.GetNewClosure())
@@ -809,7 +1248,7 @@ function Show-PublishConfigurationMenu($Config,[string]$ConfigPath,[string]$Prof
     $startProfileBox.Add_SelectedIndexChanged({
         try{
             $guiApi.SetStartProfile($ConfigPath,[string]$startProfileBox.SelectedItem)
-            $status.Text="Startprofil '$($startProfileBox.SelectedItem)' gespeichert. Gilt fuer Aufrufe ohne -Profile."
+            $status.Text = (& $translate "Startprofil '{0}' gespeichert. Gilt fuer Aufrufe ohne -Profile.") -f $startProfileBox.SelectedItem
         }catch{$status.Text=$_.Exception.GetBaseException().Message}
     }.GetNewClosure())
     $readControls={
@@ -834,7 +1273,8 @@ function Show-PublishConfigurationMenu($Config,[string]$ConfigPath,[string]$Prof
         $result.WithDotNet = @($selected.Values | Where-Object { $_.WithDotNet -ne 'Off' }).Count -gt 0
         $result.WithoutDotNet = @($selected.Values | Where-Object { $_.WithoutDotNet -ne 'Off' }).Count -gt 0
         $result.CreateZipArchives = @($selected.Values | Where-Object { $_.WithDotNet -in @('Zip','Both') -or $_.WithoutDotNet -in @('Zip','Both') }).Count -gt 0
-        $result.FirmwareHashes = $extras.CheckedItems.Contains('Firmware-Hash-ZIP')
+        $extraKeys = @($extraItems.Keys)
+        $result.FirmwareHashes = $extras.GetItemChecked([Array]::IndexOf($extraKeys,'Firmware-Hash-ZIP'))
         $result.Extras = @(
             foreach ($extra in $extraPackageFields.Keys) {
                 $mode = $modeKeys[$extraPackageFields[$extra].SelectedIndex]
@@ -843,8 +1283,8 @@ function Show-PublishConfigurationMenu($Config,[string]$ConfigPath,[string]$Prof
                     $extra
                 }
             }
-            foreach ($item in $extras.CheckedItems) {
-                if ($extraItems[$item]) { $extraItems[$item] }
+            for ($i=0; $i -lt $extraKeys.Count; $i++) {
+                if ($extras.GetItemChecked($i) -and $extraItems[$extraKeys[$i]]) { $extraItems[$extraKeys[$i]] }
             }
         )
         foreach ($entry in $versionState.Profile.PSObject.Properties) {
@@ -855,19 +1295,59 @@ function Show-PublishConfigurationMenu($Config,[string]$ConfigPath,[string]$Prof
                 $result.Versions | Add-Member -NotePropertyName $entry.Name -NotePropertyValue $entry.Value -Force
             }
         }
-        $result.OutputDirectory=$output.Text;$result.CopyExecutables=$copy.Checked
-        $result.CopyDirectory=$copyFolder.Text;$result.CopyRuntimeIdentifier=[string]$copyRid.SelectedItem;$result.CopyWithDotNet=$copyNet.Checked
+        $result.SshBuilders.Linux = $linuxSsh.Text.Trim()
+        $result.SshBuilders.MacOS = $macSsh.Text.Trim()
+        $result.SshBuilders.LinuxPassword = $guiApi.ProtectSshPassword($linuxPassword.Text)
+        $result.SshBuilders.MacOSPassword = $guiApi.ProtectSshPassword($macPassword.Text)
+        $result.InstallSshTools = $installSshTools.Checked
+        $result.InstallLocalTools = $installLocalTools.Checked
+        $result.SshBuilders.LinuxHostKey = $linuxHostKey.Text.Trim()
+        $result.SshBuilders.MacOSHostKey = $macHostKey.Text.Trim()
+        $result.SshBuilders.LinuxTestEnabled = $linuxTest.Check.Checked
+        $result.SshBuilders.MacOSTestEnabled = $macTest.Check.Checked
+        $result.SshBuilders.LinuxTestDirectory = $linuxTest.Folder.Text.Trim()
+        $result.SshBuilders.MacOSTestDirectory = $macTest.Folder.Text.Trim()
+        $result.SshBuilders.LinuxWorkDirectory = $linuxWorkDir.Text.Trim()
+        $result.SshBuilders.MacOSWorkDirectory = $macWorkDir.Text.Trim()
+        $result.SshBuilders.LinuxTestFormat = @('Bin','AppImage')[$linuxTest.Format.SelectedIndex]
+        $result.SshBuilders.LinuxTestArchitecture = @('Auto','x64','arm64','arm')[$linuxTest.Architecture.SelectedIndex]
+        $result.SshBuilders.MacOSTestArchitecture = @('Auto','x64','arm64')[$macTest.Architecture.SelectedIndex]
+        $result.SshBuilders.LinuxTestDotNet = $testDotNetOptions[$linuxTest.DotNet.SelectedIndex]
+        $result.SshBuilders.MacOSTestDotNet = $testDotNetOptions[$macTest.DotNet.SelectedIndex]
+        $result.SshBuilders.MacOSTestFormat = @('Bin','App','Dmg')[$macTest.Format.SelectedIndex]
+        $result.OutputDirectory=$output.Text;$result.CopyExecutables=$windowsTest.Check.Checked
+        $result.CopyDirectory = $windowsTest.Folder.Text.Trim()
+        $result.CopyRuntimeIdentifier = [string]$windowsTest.Architecture.SelectedItem
+        $result.CopyWithDotNet = $windowsTest.DotNet.SelectedIndex -eq 0
+        $result.DockerTest.Enabled = $dockerEnabled.Checked
+        $result.DockerTest.LocalGhcrTag = $dockerLocalGhcrTag.Checked
+        $result.DockerTest.Host = $dockerHost.Text.Trim()
+        $result.DockerTest.Tag = $dockerTag.Text.Trim()
+        $result.DockerTest.Variant = [string]$dockerVariant.SelectedItem
+        $result.DockerTest.Authentication = $dockerAuthModes[$dockerAuth.SelectedIndex]
+        if ($result.DockerTest.Authentication -eq 'Password') {
+            $result.DockerTest.Password = $guiApi.ProtectSshPassword($dockerPassword.Text)
+        }
+        $result.DockerTest.HostKey = $dockerHostKey.Text.Trim()
         $guiApi.ValidateConfiguration($result)
         return $result
     }.GetNewClosure()
     $save=New-Object System.Windows.Forms.Button;$save.Text='Profil speichern';$save.SetBounds(16,$buttonsTop,140,36)
-    $save.Add_Click({try{$value=& $readControls $false;$guiApi.SaveConfiguration($value,$ConfigPath,$profileBox.Text);if($profileBox.Text -notin $profileBox.Items){[void]$profileBox.Items.Add($profileBox.Text)};if($profileBox.Text -notin $startProfileBox.Items){[void]$startProfileBox.Items.Add($profileBox.Text)};$status.Text="Profil '$($profileBox.Text)' gespeichert. Startprofil bleibt '$($startProfileBox.SelectedItem)'."}catch{$status.Text=$_.Exception.GetBaseException().Message}}.GetNewClosure())
+    $save.Add_Click({try{$value=& $readControls $false;$guiApi.SaveConfiguration($value,$ConfigPath,$profileBox.Text);if($profileBox.Text -notin $profileBox.Items){[void]$profileBox.Items.Add($profileBox.Text)};if($profileBox.Text -notin $startProfileBox.Items){[void]$startProfileBox.Items.Add($profileBox.Text)};$status.Text=(& $translate "Profil '{0}' gespeichert. Startprofil bleibt '{1}'.") -f $profileBox.Text,$startProfileBox.SelectedItem}catch{$status.Text=$_.Exception.GetBaseException().Message}}.GetNewClosure())
     $form.Controls.Add($save)
     $run=New-Object System.Windows.Forms.Button;$run.Text='Bauen';$run.SetBounds(176,$buttonsTop,140,36)
     $run.Add_Click({try{$value=& $readControls;$form.Tag=$value;$form.DialogResult=[System.Windows.Forms.DialogResult]::OK;$form.Close()}catch{$status.Text=$_.Exception.GetBaseException().Message}}.GetNewClosure())
     $form.Controls.Add($run)
     $cancel=New-Object System.Windows.Forms.Button;$cancel.Text='Abbrechen';$cancel.SetBounds(336,$buttonsTop,140,36)
     $cancel.DialogResult=[System.Windows.Forms.DialogResult]::Cancel;$form.CancelButton=$cancel;$form.Controls.Add($cancel)
+    Add-Label 'Sprache' 784 ($buttonsTop+8) 64
+    $languageLabel = $form.Controls[$form.Controls.Count-1]
+    $languageBox = New-Object System.Windows.Forms.ComboBox
+    $languageBox.DropDownStyle = 'DropDownList'
+    $languageBox.SetBounds(850,($buttonsTop+5),138,26)
+    $languageBox.Items.AddRange(@('English','Deutsch'))
+    $languageBox.SelectedIndex = if ($locale.Language -eq 'de') { 1 } else { 0 }
+    $form.Controls.Add($languageBox)
     $workingArea = [System.Windows.Forms.Screen]::FromPoint([System.Windows.Forms.Cursor]::Position).WorkingArea
     $clientSize = New-Object System.Drawing.Size(1004, ($cancel.Bottom + 12))
     $form.ClientSize = $clientSize
@@ -876,25 +1356,85 @@ function Show-PublishConfigurationMenu($Config,[string]$ConfigPath,[string]$Prof
         [Math]::Min($windowSize.Width, $workingArea.Width),
         [Math]::Min($windowSize.Height, $workingArea.Height)
     )
-    $form.AutoScrollMinSize = $clientSize
+    $sections = @{ Ssh=$false; Test=$false; Docker=$false }
+    $footer = @(foreach ($control in @($configLabel,$status,$editWorkflows,$save,$run,$cancel,$languageLabel,$languageBox)) {
+        [pscustomobject]@{ Control=$control; Top=$control.Top }
+    })
+    $layoutSections = {
+        $scroll = $form.AutoScrollPosition
+        $form.AutoScrollPosition = New-Object System.Drawing.Point(0,0)
+        $sshToggle.Text = if ($sections.Ssh) { '- SSH-Worker' } else { '+ SSH-Worker' }
+        $testToggle.Text = $(if ($sections.Test) { '- ' } else { '+ ' }) + (& $translate 'Testkopien')
+        $sshPanel.Top = $sectionTop + 34
+        $sshPanel.Visible = $sections.Ssh
+        $testToggle.Top = $sectionTop + 34 + $(if ($sections.Ssh) { $sshPanel.Height } else { 0 })
+        $testPanel.Top = $testToggle.Top + 34
+        $testPanel.Visible = $sections.Test
+        $dockerToggle.Text = if ($sections.Docker) { '- Docker' } else { '+ Docker' }
+        $dockerToggle.Top = $testToggle.Top + 34 + $(if ($sections.Test) { $testPanel.Height } else { 0 })
+        $dockerPanel.Top = $dockerToggle.Top + 34
+        $dockerPanel.Visible = $sections.Docker
+        $offset = $dockerToggle.Top - ($sectionTop + 68) + $(if ($sections.Docker) { $dockerPanel.Height } else { 0 })
+        foreach ($item in $footer) { $item.Control.Top = $item.Top + $offset }
+        $form.AutoScrollMinSize = New-Object System.Drawing.Size($clientSize.Width, ($clientSize.Height + $offset))
+        $form.AutoScrollPosition = New-Object System.Drawing.Point((-$scroll.X),(-$scroll.Y))
+    }.GetNewClosure()
+    & $layoutSections
+
+    foreach ($button in @($editVersions,$editWorkflows,$save,$run,$cancel)) { $button.Tag = $button.Text }
+    $staticTextControls = @($form.Controls) + $sshControls + $testControls + $dockerControls
+    $localizedChoices = @($extraPackageFields.Values)
+    foreach ($row in $matrixRows.Values) { $localizedChoices += @($row.WithDotNet,$row.WithoutDotNet) }
+    $localizedChoices += @($windowsTest.DotNet,$linuxTest.Architecture,$macTest.Architecture,$linuxTest.DotNet,$macTest.DotNet,$dockerAuth)
+    $choiceText = @(foreach ($field in $localizedChoices) { @{ Field=$field; Items=@($field.Items) } })
+    $extraText = @($extraItems.Keys)
+    $applyLanguage = {
+        foreach ($control in $staticTextControls) {
+            if ($control.Tag -is [string] -and $control.Tag) { $control.Text = & $translate $control.Tag }
+        }
+        foreach ($choice in $choiceText) {
+            $selectedIndex = $choice.Field.SelectedIndex
+            for ($i=0; $i -lt $choice.Items.Count; $i++) { $choice.Field.Items[$i] = & $translate $choice.Items[$i] }
+            $choice.Field.SelectedIndex = $selectedIndex
+        }
+        for ($i=0; $i -lt $extraText.Count; $i++) {
+            $checked = $extras.GetItemChecked($i)
+            $extras.Items[$i] = & $translate $extraText[$i]
+            $extras.SetItemChecked($i,$checked)
+        }
+        $configLabel.Text = (& $translate 'Konfiguration:') + " $ConfigPath"
+        & $layoutSections
+        & $refreshTestHints
+    }.GetNewClosure()
+    & $applyLanguage
     $autoState=[pscustomobject]@{HasInput=$false}
     $clock=[Diagnostics.Stopwatch]::new()
     $timer=New-Object System.Windows.Forms.Timer
     $timer.Interval=200
     $form.KeyPreview=$true
-    $status.Text='Automatischer Build in 10 Sekunden. Tastatur, Klick oder Aenderung beendet den Autostart.'
+    $status.Text = & $translate 'Automatischer Build in 10 Sekunden. Tastatur, Klick oder Aenderung beendet den Autostart.'
     $stopAuto={
         if(!$autoState.HasInput){
             $autoState.HasInput=$true;$timer.Stop()
-            $status.Text='Autostart beendet. Einstellungen bearbeiten oder Bauen waehlen.'
+            $status.Text = & $translate 'Autostart beendet. Einstellungen bearbeiten oder Bauen waehlen.'
         }
     }.GetNewClosure()
+    $languageBox.Add_SelectionChangeCommitted({
+        & $stopAuto
+        try {
+            $selectedLanguage = @('en','de')[$languageBox.SelectedIndex]
+            $guiApi.SetUiLanguage($ConfigPath,$selectedLanguage)
+            $locale.Language = $selectedLanguage
+            & $applyLanguage
+            $status.Text = & $translate 'GUI-Sprache gespeichert.'
+        } catch { $status.Text = $_.Exception.GetBaseException().Message }
+    }.GetNewClosure())
     $workflowDialog = ${function:Show-PublishWorkflowDialog}
     $editWorkflows.Add_Click($stopAuto)
     $editWorkflows.Add_Click({
         try {
-            if (& $workflowDialog $form $RepositoryRoot) {
-                $status.Text = 'build.yml und release.yml lokal gespeichert.'
+            if (& $workflowDialog $form $RepositoryRoot $translate) {
+                $status.Text = & $translate 'build.yml und release.yml lokal gespeichert.'
             }
         } catch { $status.Text = $_.Exception.GetBaseException().Message }
     }.GetNewClosure())
@@ -904,17 +1444,43 @@ function Show-PublishConfigurationMenu($Config,[string]$ConfigPath,[string]$Prof
         $buildValues = @{}
         foreach ($entry in $versionState.Profile.PSObject.Properties) { $profileValues[$entry.Name] = $entry.Value }
         foreach ($entry in $versionState.Build.PSObject.Properties) { $buildValues[$entry.Name] = $entry.Value }
-        $changes = & $versionDialog $form $guiApi $projectVersions $profileValues $buildValues $versionLabels $RepositoryRoot
+        $changes = & $versionDialog $form $guiApi $projectVersions $profileValues $buildValues $versionLabels $RepositoryRoot $translate
         if ($changes) {
             $versionState.Profile = $changes.Profile
             $versionState.Build = $changes.Build
             & $refreshVersions
         }
     }.GetNewClosure())
+    $sshToggle.Add_Click({ & $stopAuto; $sections.Ssh = !$sections.Ssh; & $layoutSections }.GetNewClosure())
+    $testToggle.Add_Click({ & $stopAuto; & $refreshTestHints; $sections.Test = !$sections.Test; & $layoutSections }.GetNewClosure())
+    foreach ($entry in $testRows) {
+        $entry.Row.Check.Add_CheckedChanged($refreshTestHints)
+        $entry.Row.Folder.Add_TextChanged($refreshTestHints)
+        $entry.Row.Architecture.Add_SelectedIndexChanged($refreshTestHints)
+        $entry.Row.Format.Add_SelectedIndexChanged($refreshTestHints)
+        $entry.Row.DotNet.Add_SelectedIndexChanged($refreshTestHints)
+    }
+    $dockerToggle.Add_Click({ & $stopAuto; & $refreshTestHints; $sections.Docker = !$sections.Docker; & $layoutSections }.GetNewClosure())
+    $dockerEnabled.Add_CheckedChanged($refreshTestHints)
+    $dockerAuth.Add_SelectedIndexChanged($refreshTestHints)
+    $dockerPassword.Add_TextChanged($refreshTestHints)
+    $dockerHostKey.Add_TextChanged($refreshTestHints)
+    $dockerHost.Add_TextChanged({ $dockerPassword.Clear(); $dockerHostKey.Clear() }.GetNewClosure())
+    $linuxSsh.Add_TextChanged({
+        if (!$dockerHost.Text.Trim()) { $dockerPassword.Clear(); $dockerHostKey.Clear() }
+    }.GetNewClosure())
+    $dockerHost.Add_TextChanged($refreshTestHints)
+    $dockerTag.Add_TextChanged($refreshTestHints)
+    $linuxSsh.Add_TextChanged($refreshTestHints)
+    $macSsh.Add_TextChanged($refreshTestHints)
+    foreach ($target in $matrixRows.Values) {
+        $target.WithDotNet.Add_SelectedIndexChanged($refreshTestHints)
+        $target.WithoutDotNet.Add_SelectedIndexChanged($refreshTestHints)
+    }
     $form.Add_KeyDown($stopAuto)
     $form.Add_MouseDown($stopAuto)
     $form.Add_MouseWheel($stopAuto)
-    foreach($control in $form.Controls){
+    foreach ($control in (@($form.Controls) + $sshControls + $testControls + $dockerControls)) {
         $control.Add_PreviewKeyDown($stopAuto)
         $control.Add_MouseDown($stopAuto)
         $control.Add_MouseWheel($stopAuto)
@@ -927,7 +1493,7 @@ function Show-PublishConfigurationMenu($Config,[string]$ConfigPath,[string]$Prof
     $timer.Add_Tick({
         $remaining=& $countdownFunction $clock.Elapsed.TotalSeconds $autoState.HasInput
         if($remaining -lt 0){$timer.Stop();return}
-        $status.Text="Automatischer Build in $remaining Sekunden. Eingabe beendet den Autostart."
+        $status.Text = (& $translate 'Automatischer Build in {0} Sekunden. Eingabe beendet den Autostart.') -f $remaining
         if($remaining -eq 0){
             $timer.Stop()
             try{

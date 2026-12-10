@@ -8,22 +8,30 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [4.2.1-beta2] - 2026-12-10
+
 ### Added
 
 - Install and update NXPress from the Update Center. Choose an NXPress executable or open its interface from either plugin settings area. Show a direct NXPress launch on the Start page, with a toggle under Optional Features. Verify release downloads with SHA-256 and retain the previous installation for rollback.
 - Choose a primary engine and an optional backup from side-by-side dropdowns for compression/decompression and package merge, split and conversion. NXPress and None are available in both roles. Engines without an installation are labeled in the dropdowns. Verify package contents before publishing the output.
 - Pack dump folders as NUP, unpack opened NUP files and convert between NUP and NXFormat from the File check NUP menu. These operations run without production keys.
 - Configure individual filename character replacements for single-file and batch renaming. See which operating systems disallow each character and apply the same rules across platforms, including Docker.
+- Choose between portable, Documents and per-user application data storage. Move the data folder from Settings or migrate an older layout at startup with progress feedback. Existing locations can be selected at startup, and managed plugin paths are repaired after a move.
+- Add Ubuntu and Alpine Docker builds with browser access through noVNC
 
 ### Changed
 
 - Place the NSZ block size selector directly below the compression mode in the compression settings.
-
 - Check NSO headers and segment bounds in NUP ExeFS during individual and batch integrity checks. Report truncated modules even when their stored SHA-256 hashes match.
+- Keep managed plugins in stable active folders and track versions in a central catalog. Archive previous program and plugin installations as ZIPs, keeping up to three backups per component. Store update data in the active data folder and read Windows package metadata during update preparation without copying it next to the executable.
+- Publish Docker images with only the native application libraries for the target Linux architecture. Ubuntu and Alpine builds remain available for x64 and ARM64.
+- Update Avalonia to 12.2.1.
 
 ### Fixed
 
-- Show configured Docker bookmarks in the file picker sidebar.
+- Remove obsolete batch-history JSON files after successful conversion and clear the nicoboss/nsz download cache after successful installation.
+- Store temporary solid NCZ decoding data in the writable viewer data folder so that reading works from a read-only AppImage mount. Remove temporary firmware-hash backups after a successful refresh.
+- Fix managed plugin installation and migration, including NXPress, and use platform-neutral file-manager wording for batch actions.
 
 ## [4.2.1-beta1] - 2026-11-30
 

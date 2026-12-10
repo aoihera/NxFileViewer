@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Text.Json;
 using NxFileViewer.Avalonia;
 using Xunit;
 
@@ -16,7 +17,7 @@ public sealed class ViewerDataDirectoryTest : IDisposable
         var image = Path.Combine(imageDirectory, "NxFileViewer Fork.AppImage");
         var mountedProgram = _root.CreateSubdirectory("mounted-app").FullName;
 
-        Assert.Equal(Path.Combine(imageDirectory, "NxFileViewerFork-Daten"),
+        Assert.Equal(Path.Combine(imageDirectory, ViewerDataDirectory.DataFolderName),
             ViewerDataDirectory.ResolveRoot(true, image, mountedProgram));
     }
 
@@ -24,7 +25,7 @@ public sealed class ViewerDataDirectoryTest : IDisposable
     public void LinuxExecutableUsesItsOwnDirectoryEvenBeforeTheDataFolderExists()
     {
         var program = _root.CreateSubdirectory("program").FullName;
-        Assert.Equal(Path.Combine(program, "NxFileViewerFork-Daten"),
+        Assert.Equal(Path.Combine(program, ViewerDataDirectory.DataFolderName),
             ViewerDataDirectory.ResolveRoot(true, null, program));
     }
 
@@ -32,6 +33,16 @@ public sealed class ViewerDataDirectoryTest : IDisposable
     public void OtherPlatformsKeepTheProgramDirectory()
     {
         Assert.Equal(_root.FullName, ViewerDataDirectory.ResolveRoot(false, null, _root.FullName));
+    }
+
+    [Fact]
+    public void PortableInstallationCanStillFindTheOldDataFolderAfterRebranding()
+    {
+        var old = _root.CreateSubdirectory(ViewerBrand.LegacyDataFolderName).FullName;
+        var program = _root.FullName;
+        Assert.Equal(old, ViewerDataDirectory.ResolveRoot(false, null, program, isWindows: true));
+        var current = Directory.CreateDirectory(Path.Combine(program, ViewerDataDirectory.DataFolderName)).FullName;
+        Assert.Equal(current, ViewerDataDirectory.ResolveRoot(false, null, program, isWindows: true));
     }
 
     [Fact]
@@ -64,6 +75,42 @@ public sealed class ViewerDataDirectoryTest : IDisposable
         Assert.Equal("history", File.ReadAllText(Path.Combine(current.FullName, "History", "scan.zip")));
         Assert.False(File.Exists(Path.Combine(current.FullName, "NxFileViewerFork.exe")));
         Assert.True(ViewerDataMigration.WasCopied(legacy.FullName, current.FullName));
+
+        Assert.Equal((1, 1), ViewerDataMigration.RemoveMigratedFiles(legacy.FullName, current.FullName));
+
+        Assert.False(Directory.Exists(Path.Combine(legacy.FullName, "History")));
+        Assert.Equal("old", File.ReadAllText(Path.Combine(legacy.FullName, ViewerPreferences.FileName)));
+        Assert.Equal("program", File.ReadAllText(Path.Combine(legacy.FullName, "NxFileViewerFork.exe")));
+        Assert.Equal("history", File.ReadAllText(Path.Combine(current.FullName, "History", "scan.zip")));
+    }
+
+    [Fact]
+    public void MovedPluginPathsAreRepairedWithoutChangingExternalOverrides()
+    {
+        var source = Path.Combine(_root.FullName, "old-data");
+        var destination = _root.CreateSubdirectory("new-data").FullName;
+        var oldPlugin = Path.Combine(source, "Plugins", "NSZ", "nsz.exe");
+        var plugin = Path.Combine(Directory.CreateDirectory(Path.Combine(destination, "Plugins", "NSZ")).FullName, "nsz.exe");
+        var external = Path.Combine(_root.FullName, "external", "tool.exe");
+        var settings = Path.Combine(destination, ViewerPreferences.FileName);
+        File.WriteAllText(plugin, "plugin");
+        File.WriteAllText(settings, JsonSerializer.Serialize(new
+        {
+            NszExecutablePath = oldPlugin,
+            NandExecutablePath = external,
+            AvaloniaPreferences = new { NszCliPath = oldPlugin }
+        }));
+        var state = Path.Combine(Path.GetDirectoryName(plugin)!, "active.json");
+        File.WriteAllText(state, JsonSerializer.Serialize(new { Executable = oldPlugin, Version = "1" }));
+
+        MigratedDataPaths.Repair(destination, [source]);
+
+        using var updated = JsonDocument.Parse(File.ReadAllText(settings));
+        Assert.Equal(plugin, updated.RootElement.GetProperty("NszExecutablePath").GetString());
+        Assert.Equal(external, updated.RootElement.GetProperty("NandExecutablePath").GetString());
+        Assert.Equal(plugin, updated.RootElement.GetProperty("AvaloniaPreferences").GetProperty("NszCliPath").GetString());
+        using var pointer = JsonDocument.Parse(File.ReadAllText(state));
+        Assert.Equal(plugin, pointer.RootElement.GetProperty("Executable").GetString());
     }
 
 

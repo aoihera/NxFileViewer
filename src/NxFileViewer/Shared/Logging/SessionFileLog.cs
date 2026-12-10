@@ -5,6 +5,7 @@ using System.Reflection;
 using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
+using NxFileViewer.Avalonia;
 
 namespace Emignatik.NxFileViewer.Logging;
 
@@ -26,7 +27,7 @@ public sealed class SessionFileLog : IDisposable
         try
         {
             Directory.CreateDirectory(directory);
-            var path = Path.Combine(directory, $"NxFileViewer-{DateTime.UtcNow:yyyyMMdd-HHmmss-fffffff}-{Guid.NewGuid():N}.log");
+            var path = Path.Combine(directory, $"{ViewerBrand.LogPrefix}-{DateTime.UtcNow:yyyyMMdd-HHmmss-fffffff}-{Guid.NewGuid():N}.log");
             _writer = new StreamWriter(new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read), new UTF8Encoding(false)) { AutoFlush = true };
             FilePath = path;
             Write(LogLevel.Information, CreateStartupMessage());
@@ -42,8 +43,10 @@ public sealed class SessionFileLog : IDisposable
         {
             try
             {
-                foreach (var old in Directory.EnumerateFiles(_directory, "NxFileViewer-*.log")
-                             .OrderByDescending(Path.GetFileName, StringComparer.Ordinal).Skip(Math.Max(1, retentionCount)))
+                foreach (var old in Directory.EnumerateFiles(_directory, "*.log")
+                             .Where(path => ViewerBrand.IsSessionLog(Path.GetFileName(path)))
+                             .OrderByDescending(path => ViewerBrand.SessionLogOrder(Path.GetFileName(path)), StringComparer.Ordinal)
+                             .Skip(Math.Max(1, retentionCount)))
                 {
                     try { File.Delete(old); }
                     catch (IOException) { /* Another running instance may still own this log. */ }
@@ -62,7 +65,7 @@ public sealed class SessionFileLog : IDisposable
         var assembly = typeof(SessionFileLog).Assembly;
         var version = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
             ?? assembly.GetName().Version?.ToString() ?? "unknown";
-        return $"NxFileViewer Fork session started. Version: {version}; Assembly: {assembly.GetName().Version}. {SessionEnvironment.Describe()}";
+        return $"{ViewerBrand.DisplayName} session started. Version: {version}; Assembly: {assembly.GetName().Version}; Build: {ViewerBuildIdentity.ReportVersion}. {SessionEnvironment.Describe()}";
     }
 
     public void Write(LogLevel level, string message)

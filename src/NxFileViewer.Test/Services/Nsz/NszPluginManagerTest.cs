@@ -52,8 +52,8 @@ public sealed class NszPluginManagerTest : IDisposable
         Assert.False(_manager.CanRollback);
         _handler.Tag = "2.0.0";
         await Update();
-        Assert.NotEqual(first, _manager.ExecutablePath);
-        Assert.True(File.Exists(first));
+        Assert.Equal(first, _manager.ExecutablePath);
+        Assert.Single(Directory.GetFiles(Path.Combine(_root, "Backups"), "*.zip"));
         Assert.True(_manager.CanRollback);
         Assert.Equal(2, _checks);
         _manager.Rollback();
@@ -71,7 +71,7 @@ public sealed class NszPluginManagerTest : IDisposable
         _handler.Tag = "2.0.0"; _handler.BadDigest = true;
         await Assert.ThrowsAsync<InvalidDataException>(Update);
         Assert.Equal(first, _manager.ExecutablePath);
-        Assert.Single(Directory.GetDirectories(_root, "version-*"));
+        Assert.Empty(Directory.GetDirectories(_root, "version-*"));
         Assert.Equal(1, _checks);
     }
 
@@ -83,7 +83,7 @@ public sealed class NszPluginManagerTest : IDisposable
         _handler.Tag = "2.0.0"; _incompatible = true;
         await Assert.ThrowsAsync<InvalidDataException>(Update);
         Assert.Equal(first, _manager.ExecutablePath);
-        Assert.Single(Directory.GetDirectories(_root, "version-*"));
+        Assert.Empty(Directory.GetDirectories(_root, "version-*"));
     }
 
     [Fact]
@@ -156,7 +156,7 @@ public sealed class NszPluginManagerTest : IDisposable
         _guiIncompatible = !badDigest;
         await Assert.ThrowsAsync<InvalidDataException>(Update);
         Assert.Equal(original, _manager.ExecutablePath);
-        Assert.Single(Directory.GetDirectories(_root, "version-*"));
+        Assert.Empty(Directory.GetDirectories(_root, "version-*"));
     }
 
     [Fact]
@@ -172,6 +172,7 @@ public sealed class NszPluginManagerTest : IDisposable
         await Update();
         Assert.Equal(2, _handler.Downloads);
         Assert.True(File.Exists(_manager.ExecutablePath));
+        Assert.False(Directory.Exists(Path.Combine(_root, "Downloads")));
     }
     [Fact]
     public void DefaultPluginDirectoryIsNextToExecutable() => Assert.Equal(
@@ -182,7 +183,7 @@ public sealed class NszPluginManagerTest : IDisposable
     public async Task InstallationUsesRelativePathsAndSurvivesMovingApplicationDirectory()
     {
         await Update();
-        Assert.DoesNotContain(_root.Replace("\\", "\\\\"), File.ReadAllText(Path.Combine(_root, "active.json")));
+        Assert.DoesNotContain(_root.Replace("\\", "\\\\"), File.ReadAllText(Path.Combine(_root, "plugin-versions.json")));
         var movedRoot = _root + "-moved";
         Directory.Move(_root, movedRoot);
         try

@@ -51,7 +51,7 @@ public static class InstalledDataStatus
     public static DateTime? TitleDbDate(string applicationDirectory, string region, string? repository = null)
     {
         if (!Regex.IsMatch(region, @"^[A-Z]{2}\.[a-z]{2}\z")) return null;
-        var path = TitleDbSources.CatalogPath(ApplicationDataPaths.TitleDb(applicationDirectory), TitleDbSources.Resolve(repository), region);
+        var path = TitleDbSources.LocalCatalogPath(ApplicationDataPaths.TitleDb(applicationDirectory), TitleDbSources.Resolve(repository), region);
         try { return File.Exists(path) ? File.GetLastWriteTimeUtc(path) : null; }
         catch (IOException) { return null; }
         catch (UnauthorizedAccessException) { return null; }

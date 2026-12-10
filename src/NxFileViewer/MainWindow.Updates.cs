@@ -36,7 +36,7 @@ public partial class MainWindow
         RuntimeInformation.ProcessArchitecture == Architecture.X86 && RuntimeInformation.OSArchitecture == Architecture.X64;
     private CancellationTokenSource? _updateCancellation;
     private bool _applicationUpdatePending;
-    private const string ApplicationUpdateName = "NxFileViewer Fork · Avalonia";
+    private static string ApplicationUpdateName => $"{ViewerBrand.DisplayName} · Avalonia";
     private readonly Dictionary<string, string?> _pluginUpdateStatuses = new();
     private readonly Dictionary<string, TextBlock> _pluginUpdateMessages = new();
     private readonly HashSet<string> _availablePluginUpdates = new();
@@ -140,9 +140,23 @@ public partial class MainWindow
     {
         try
         {
+            try
+            {
+                await Task.Run(() =>
+                {
+                    AvaloniaAppUpdater.RelocateCompletedStages(ApplicationInstallDirectory, ViewerDataDirectory.Root);
+                    AvaloniaAppUpdater.ArchiveCompletedProgramBackups(ApplicationInstallDirectory, ViewerDataDirectory.Root);
+                    AvaloniaAppUpdater.TrimCompletedStages(ApplicationInstallDirectory, ViewerDataDirectory.Root);
+                });
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+            {
+                if (!_closed) LogSession("WARN", error.Message);
+            }
             var state = await Task.Run(() => (
-                HasRollback: (AvaloniaAppUpdater.GetRunningAppImage() ?? Environment.ProcessPath) is { } current && AvaloniaAppUpdater.FindRollback(current) != null,
-                HasBackups: AvaloniaAppUpdater.CompletedStages(ApplicationInstallDirectory).Length > 0));
+                HasRollback: (AvaloniaAppUpdater.GetRunningAppImage() ?? Environment.ProcessPath) is { } current &&
+                    AvaloniaAppUpdater.FindRollback(current, ViewerDataDirectory.Root) != null,
+                HasBackups: AvaloniaAppUpdater.CompletedStages(ApplicationInstallDirectory, ViewerDataDirectory.Root).Length > 0));
             if (_closed) return;
             ApplicationRollback.IsEnabled = state.HasRollback;
             ApplicationCleanup.IsEnabled = state.HasBackups;
@@ -165,13 +179,13 @@ public partial class MainWindow
         ApplicationCleanup.IsEnabled = false;
         try
         {
-            var stages = await Task.Run(() => AvaloniaAppUpdater.CompletedStages(ApplicationInstallDirectory));
+            var stages = await Task.Run(() => AvaloniaAppUpdater.CompletedStages(ApplicationInstallDirectory, ViewerDataDirectory.Root));
             if (_closed || stages.Length == 0) return;
             if (!await ConfirmPluginCleanupAsync(_text.Update_Cleanup,
                 string.Format(_text.Update_CleanupConfirm, string.Join(Environment.NewLine, stages.Select(Path.GetFileName))),
                 _text.Update_Cleanup) || _closed || _updateCancellation != null) return;
             using var workspaceJob = LockWorkspace(SettingsTab);
-            await Task.Run(() => AvaloniaAppUpdater.CleanCompletedStages(ApplicationInstallDirectory, stages));
+            await Task.Run(() => AvaloniaAppUpdater.CleanCompletedStages(ApplicationInstallDirectory, stages, ViewerDataDirectory.Root));
             if (!_closed) UpdateStatus.Text = _text.Status_Ready;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
@@ -326,7 +340,8 @@ public partial class MainWindow
                     var releases = component.IsApplication ? json.RootElement.EnumerateArray().ToArray() : new[] { json.RootElement };
                     var candidates = releases.Where(item => !item.GetProperty("draft").GetBoolean() &&
                             (_preferences.IncludePreReleases || !item.GetProperty("prerelease").GetBoolean()))
-                        .OrderByDescending(item => AvaloniaAppUpdater.ParseVersion(item.GetProperty("tag_name").GetString() ?? "")).ToArray();
+                        .OrderByDescending(item => component.IsApplication && AvaloniaAppUpdater.IsNxForgeTag(item.GetProperty("tag_name").GetString() ?? ""))
+                        .ThenByDescending(item => AvaloniaAppUpdater.ParseVersion(AvaloniaAppUpdater.VersionFromTag(item.GetProperty("tag_name").GetString() ?? ""))).ToArray();
                     var release = candidates.FirstOrDefault(item => !component.IsApplication ||
                         SelectApplicationRelease(item, component.Repository) != null);
                     if (component.IsApplication && CanSwitchUpdateToX64)
@@ -342,7 +357,8 @@ public partial class MainWindow
                             : ViewerVersion.TryParse(installed, out var before) && ViewerVersion.TryParse(latest, out var after)
                                 ? after.CompareTo(before) > 0 : !string.Equals(installed.TrimStart('v'), latest.TrimStart('v'), StringComparison.OrdinalIgnoreCase);
                         var status = installed == _text.Component_NotInstalled ? _text.Component_NotInstalled :
-                            newer ? string.Format(_text.Update_Available, latest) : _text.Update_Current;
+                            newer ? string.Format(_text.Update_Available, component.IsApplication && AvaloniaAppUpdater.IsNxForgeTag(latest)
+                                ? "NXForge " + AvaloniaAppUpdater.VersionFromTag(latest) : latest) : _text.Update_Current;
                         row = new UpdateRow(installed, status)
                         {
                             ApplicationRelease = component.IsApplication && newer ? SelectApplicationRelease(release, component.Repository) : null,
@@ -447,7 +463,8 @@ public partial class MainWindow
             if (rollback)
             {
                 UpdateStatus.Text = _text.Nsz_Rollback;
-                job = await Task.Run(() => AvaloniaAppUpdater.PrepareRollback(executable, workerExecutable: image == null ? null : worker), cancellation.Token);
+                job = await Task.Run(() => AvaloniaAppUpdater.PrepareRollback(executable,
+                    workerExecutable: image == null ? null : worker, dataRoot: ViewerDataDirectory.Root), cancellation.Token);
             }
             else
             {
@@ -456,7 +473,8 @@ public partial class MainWindow
                 client.DefaultRequestHeaders.UserAgent.ParseAdd("NxFileViewerFork-Avalonia-Updater/1.0");
                 var stage = await AvaloniaAppUpdater.DownloadAsync(client, release!, ApplicationInstallDirectory,
                     switchToX64 ? "win-x64" : CurrentUpdateRuntime, ViewerDistribution.IsSelfContained,
-                    cancellation.Token, image == null ? null : Path.GetFileName(image), macBundle: bundle != null);
+                    cancellation.Token, image == null ? null : Path.GetFileName(image), macBundle: bundle != null,
+                    dataRoot: ViewerDataDirectory.Root);
                 cancellation.Token.ThrowIfCancellationRequested();
                 job = bundle != null
                     ? await Task.Run(() => AvaloniaAppUpdater.CreateMacBundleJob(stage, bundle, worker, CurrentUpdateRuntime), cancellation.Token)
@@ -464,7 +482,7 @@ public partial class MainWindow
             }
             cancellation.Token.ThrowIfCancellationRequested();
             UpdateStatus.Text = _text.Update_Installing;
-            AvaloniaAppUpdater.StartWorker(job);
+            AvaloniaAppUpdater.StartWorker(job, ApplicationInstallDirectory, ViewerDataDirectory.Root);
             if (global::Avalonia.Application.Current?.ApplicationLifetime is global::Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime desktop) desktop.Shutdown();
         }
         catch (OperationCanceledException) { UpdateStatus.Text = _text.Update_Cancelled; }

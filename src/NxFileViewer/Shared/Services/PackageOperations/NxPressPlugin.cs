@@ -14,22 +14,24 @@ internal sealed class NxPressPlugin(string root)
     private PluginVersionStorage Storage => new(root, Path.Combine(root, "active.json"));
 
     public string? Executable => Storage.Read()?.Current;
-    public bool CanRollback => File.Exists(Storage.Read()?.Previous);
+    public bool CanRollback => Storage.HasArchivedBackup() || File.Exists(Storage.Read()?.Previous);
 
     public async Task UpdateAsync(IProgressReporter progress, CancellationToken token)
     {
         var current = Storage.Read();
         var installer = new PackageEngineInstaller(rootDirectory: root);
         var installed = await installer.InstallNxPressAsync(current?.Current, progress, token).ConfigureAwait(false);
-        if (installed == current?.Current) return;
+        if (installed == current?.Current && Storage.IsModern) return;
         try
         {
             token.ThrowIfCancellationRequested();
-            Storage.Write(installed, current?.Current);
+            var metadata = PluginVersionStorage.Metadata(Path.GetDirectoryName(installed)!) ??
+                throw new InvalidDataException("NXPress installation metadata missing.");
+            Storage.Publish(installed, metadata);
         }
         catch
         {
-            try { Directory.Delete(Path.GetDirectoryName(installed)!, recursive: true); }
+            try { if (installed != current?.Current) Directory.Delete(Path.GetDirectoryName(installed)!, recursive: true); }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
             throw;
         }
@@ -37,6 +39,11 @@ internal sealed class NxPressPlugin(string root)
 
     public void Rollback()
     {
+        if (Storage.HasArchivedBackup())
+        {
+            Storage.RestoreArchivedBackup();
+            return;
+        }
         var state = Storage.Read();
         if (state?.Previous is not { } previous || !File.Exists(previous))
             throw new InvalidDataException("No previous NXPress installation.");
@@ -47,14 +54,15 @@ internal sealed class NxPressPlugin(string root)
     public IReadOnlyList<string> OldVersions()
     {
         var state = Storage.Read();
-        return OldVersionCleanup.PluginVersions(root, state?.Current, state?.Previous);
+        return Storage.ArchivedBackups().Concat(OldVersionCleanup.PluginVersions(root, state?.Current, state?.Previous)).ToArray();
     }
 
     public void RemoveOldVersions(IReadOnlyList<string> paths)
     {
         var state = Storage.Read();
         foreach (var path in paths)
-            OldVersionCleanup.DeletePluginVersion(root, path, state?.Current, state?.Previous);
+            if (!Storage.RemoveArchivedBackup(Path.GetFullPath(path)))
+                OldVersionCleanup.DeletePluginVersion(root, path, state?.Current, state?.Previous);
     }
 
     public static IEnumerable<string> PackageArguments(PackageOperation operation, IReadOnlyList<string> sources,

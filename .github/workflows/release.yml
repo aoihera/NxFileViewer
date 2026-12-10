@@ -5,6 +5,7 @@ on:
     tags:
       - 'v[0-9]*'
       - '[0-9]*'
+      - 'nxforge-v[0-9]*'
 
 # Each line selects one platform, file format and .NET variant. Use ## to disable it.
 env:
@@ -70,6 +71,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.tag.outputs.version }}
+      display-name: ${{ steps.tag.outputs.display-name }}
       prerelease: ${{ steps.tag.outputs.prerelease }}
       matrix: ${{ steps.tag.outputs.matrix }}
     steps:
@@ -81,12 +83,19 @@ jobs:
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
           $ErrorActionPreference = 'Stop'
-          if ($env:RELEASE_TAG -notmatch '^v?(?<version>(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-beta[0-9]*)?)$') {
-              throw 'Expected a tag such as v4.2.0, v4.2.0-beta or v4.2.0-beta1 (v is optional).'
+          if ($env:RELEASE_TAG -cnotmatch '^(?:(?<nxforge>nxforge-)v|v?)(?<version>(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-beta[0-9]*)?)$') {
+              throw 'Expected a tag such as v4.2.0, v4.2.0-beta1 or nxforge-v1.0.0.'
           }
           $version = $Matches['version']
+          $series = if ($Matches['nxforge']) { 'nxforge' } else { 'legacy' }
+          $project = [xml](Get-Content -LiteralPath 'src/NxFileViewer/NxFileViewer.csproj' -Raw)
+          if ($project.SelectSingleNode('/Project/PropertyGroup/ViewerReleaseSeries').InnerText -cne $series) {
+              throw 'The release tag does not match ViewerReleaseSeries in the Viewer project.'
+          }
+          $displayName = $project.SelectSingleNode('/Project/PropertyGroup/ViewerDisplayName').InnerText
           $prerelease = $version.Contains('-').ToString().ToLowerInvariant()
           "version=$version" >> $env:GITHUB_OUTPUT
+          "display-name=$displayName" >> $env:GITHUB_OUTPUT
           "prerelease=$prerelease" >> $env:GITHUB_OUTPUT
 
           $selection = if ($prerelease -eq 'true') { $env:PRERELEASE_TARGETS } else { $env:RELEASE_TARGETS }
@@ -220,6 +229,7 @@ jobs:
         env:
           RELEASE_TAG: ${{ github.ref_name }}
           RELEASE_VERSION: ${{ needs.validate.outputs.version }}
+          RELEASE_DISPLAY_NAME: ${{ needs.validate.outputs.display-name }}
           RELEASE_PRERELEASE: ${{ needs.validate.outputs.prerelease }}
           RELEASE_MATRIX: ${{ needs.validate.outputs.matrix }}
         run: |
@@ -323,7 +333,7 @@ jobs:
           $packages = @(Get-ChildItem -LiteralPath Publish-Release -File | Where-Object { ($_.Extension -in @('.zip','.AppImage','.dmg')) -and $_.Name -cnotin $existingPackageNames } | ForEach-Object FullName)
           $metadata = @(Get-Item -LiteralPath 'Publish-Release/nxfileviewer-update.json','Publish-Release/nxfileviewer-packages.json' | ForEach-Object FullName)
           if (!$existing) {
-              gh release create $env:RELEASE_TAG --verify-tag --draft --notes-file $notes --title "NxFileViewer Fork $env:RELEASE_VERSION" "--prerelease=$env:RELEASE_PRERELEASE" @packages @metadata
+              gh release create $env:RELEASE_TAG --verify-tag --draft --notes-file $notes --title "$env:RELEASE_DISPLAY_NAME $env:RELEASE_VERSION" "--prerelease=$env:RELEASE_PRERELEASE" @packages @metadata
               if ($LASTEXITCODE -ne 0) { throw 'Creating the draft release or uploading packages failed.' }
           } else {
               if ($packages.Count) {

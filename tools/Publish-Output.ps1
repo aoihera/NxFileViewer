@@ -52,13 +52,41 @@ function Save-PublishSizeReport($Rows, [string]$Path) {
     [IO.File]::WriteAllLines($Path, $lines, [Text.UTF8Encoding]::new($true))
     Write-Host "Size report: $Path"
 }
-function Copy-PublishExecutables($Copies, [string]$Directory) {
+function Copy-PublishExecutables($Copies, [string]$Directory, [switch]$WaitIfBusy) {
     New-Item -ItemType Directory -Path $Directory -Force | Out-Null
     foreach ($copy in $Copies) {
         if ([IO.Path]::GetFileName($copy.Name) -cne $copy.Name -or $copy.Name.IndexOfAny([IO.Path]::GetInvalidFileNameChars()) -ge 0) { throw 'Supply a plain destination executable filename.' }
         $target = Join-Path $Directory $copy.Name
-        try { Copy-Item -LiteralPath $copy.Source -Destination $target -Force }
-        catch { throw "Cannot copy executable to '$target'. Close the running application. $($_.Exception.Message)" }
-        Write-Host "Test executable: $target"
+        while ($true) {
+            try {
+                if (Test-Path -LiteralPath $copy.Source -PathType Container) {
+                    & /usr/bin/ditto $copy.Source $target
+                    if ($LASTEXITCODE -ne 0) { throw 'Copying the app bundle failed.' }
+                } else {
+                    Copy-Item -LiteralPath $copy.Source -Destination $target -Force -ErrorAction Stop
+                    if (($IsLinux -or $IsMacOS) -and $copy.Name -notmatch '\.(?:dmg|exe)$') {
+                        & chmod +x (Get-Item -LiteralPath $target).FullName
+                        if ($LASTEXITCODE -ne 0) { throw 'Could not make the test copy executable.' }
+                    }
+                }
+                Write-Host "Test executable: $target"
+                break
+            } catch {
+                $errorDetails = $_.Exception.GetBaseException()
+                $errorCode = $errorDetails.HResult -band 0xffff
+                $busy = $errorDetails -is [IO.IOException] -and (
+                    $errorDetails.Message -match 'text file busy|resource busy|used by another process' -or
+                    (($IsLinux -or $IsMacOS) -and $errorCode -in @(16,26)) -or
+                    ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT -and $errorCode -in @(32,33)))
+                if (!$busy -or !$WaitIfBusy) {
+                    throw "Cannot copy executable to '$target'. Close the running application. $($errorDetails.Message)"
+                }
+                $answer = Read-Host "Close the running application using '$target'. Press Enter to retry or S to skip this test copy"
+                if ($answer -eq 's') {
+                    Write-Warning "Skipped test copy: $target"
+                    break
+                }
+            }
+        }
     }
 }

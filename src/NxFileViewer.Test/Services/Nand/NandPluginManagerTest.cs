@@ -34,11 +34,11 @@ public sealed class NandPluginManagerTest : IDisposable
         Assert.False(manager.CanRollback);
         _handler.Tag = "2";
         await manager.UpdateAsync(_progress, CancellationToken.None);
-        Assert.NotEqual(first, manager.ExecutablePath);
+        Assert.Equal(first, manager.ExecutablePath);
         Assert.True(manager.CanRollback);
         manager.Rollback();
         Assert.Equal(first, manager.ExecutablePath);
-        Assert.DoesNotContain(_root.Replace("\\", "\\\\"), File.ReadAllText(Path.Combine(_root, "active.json")));
+        Assert.DoesNotContain(_root.Replace("\\", "\\\\"), File.ReadAllText(Path.Combine(_root, "plugin-versions.json")));
     }
 
     [Theory]

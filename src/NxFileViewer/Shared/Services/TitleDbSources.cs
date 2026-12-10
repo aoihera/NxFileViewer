@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Emignatik.NxFileViewer.Services.Updates;
@@ -36,9 +37,51 @@ internal static class TitleDbSources
         All.FirstOrDefault(source => string.Equals(source.Repository, repository, StringComparison.OrdinalIgnoreCase)) ?? All[0];
 
     internal static string CatalogPath(string directory, GitHubContentLocation source, string region) =>
-        string.Equals(source.Repository, "blawar/titledb", StringComparison.OrdinalIgnoreCase)
-            ? Path.Combine(directory, region + ".json")
-            : Path.Combine(directory, source.Repository, region + ".json");
+        Path.Combine(directory, source.Repository, region + ".json");
+
+    internal static string LocalCatalogPath(string directory, GitHubContentLocation source, string region)
+    {
+        var target = CatalogPath(directory, source, region);
+        if (!string.Equals(source.Repository, "blawar/titledb", StringComparison.OrdinalIgnoreCase)) return target;
+        var legacy = Path.Combine(directory, region + ".json");
+        if (!File.Exists(legacy)) return target;
+        try
+        {
+            if (!OldVersionCleanup.NoLinks(legacy) || !OldVersionCleanup.NoLinks(target))
+                return File.Exists(target) ? target : legacy;
+            var destination = target;
+            if (File.Exists(target))
+            {
+                var previous = Path.Combine(Path.GetDirectoryName(target)!, "legacy");
+                destination = Path.Combine(previous, Path.GetFileName(legacy));
+                if (File.Exists(destination))
+                    destination = Path.Combine(previous, region + "-" + Guid.NewGuid().ToString("N") + ".json");
+            }
+            if (OldVersionCleanup.NoLinks(destination))
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                File.Move(legacy, destination);
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+        return File.Exists(target) || !File.Exists(legacy) ? target : legacy;
+    }
+
+    internal static void MigrateLegacyCatalogs(string directory)
+    {
+        if (!Directory.Exists(directory)) return;
+        var source = All.FirstOrDefault(item => item.Repository.Equals("blawar/titledb", StringComparison.OrdinalIgnoreCase));
+        if (source == null) return;
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(directory, "*.json"))
+            {
+                var region = Path.GetFileNameWithoutExtension(file);
+                if (Regex.IsMatch(region, @"\A[A-Z]{2}\.[a-z]{2}\z")) LocalCatalogPath(directory, source, region);
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+    }
 
     private static string DateUrl(GitHubContentLocation source, string region) =>
         "https://api.github.com/repos/" + source.Repository + "/commits?per_page=1&path=" +

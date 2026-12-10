@@ -20,7 +20,7 @@ public class TitleProviderTest : IDisposable
     [Fact]
     public async Task DefaultTitleDbCacheIsInsideProgramDirectory()
     {
-        var path = Path.Combine(AppContext.BaseDirectory, "Plugins", "TitleDB", "XY.xy.json");
+        var path = Path.Combine(AppContext.BaseDirectory, "Plugins", "TitleDB", "blawar", "titledb", "XY.xy.json");
         var previous = File.Exists(path) ? File.ReadAllBytes(path) : null;
         try
         {
@@ -75,7 +75,7 @@ public class TitleProviderTest : IDisposable
         var restartedService = new OnlineTitleInfoService(settings, httpClient: offlineClient, cacheDirectory: _cacheDirectory);
         Assert.Equal("Until Then", (await restartedService.GetTitleInfoAsync(TitleId))!.Name);
         Assert.Equal(0, offlineHandler.Calls);
-        File.SetLastWriteTimeUtc(Path.Combine(_cacheDirectory, "DE.de.json"), DateTime.UtcNow.AddDays(-2));
+        File.SetLastWriteTimeUtc(Path.Combine(_cacheDirectory, "blawar", "titledb", "DE.de.json"), DateTime.UtcNow.AddDays(-2));
         var staleService = new OnlineTitleInfoService(settings, httpClient: offlineClient, cacheDirectory: _cacheDirectory);
         Assert.Equal("Until Then", (await staleService.GetTitleInfoAsync(TitleId))!.Name);
         Assert.Equal(1, offlineHandler.Calls);
@@ -96,8 +96,8 @@ public class TitleProviderTest : IDisposable
     [Fact]
     public async Task InvalidUpdateDoesNotReplaceGoodStaleCatalog()
     {
-        Directory.CreateDirectory(_cacheDirectory);
-        var path = Path.Combine(_cacheDirectory, "DE.de.json");
+        var catalogDirectory = Directory.CreateDirectory(Path.Combine(_cacheDirectory, "blawar", "titledb")).FullName;
+        var path = Path.Combine(catalogDirectory, "DE.de.json");
         await File.WriteAllTextAsync(path, Catalog, TestContext.Current.CancellationToken);
         File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(-2));
         using var handler = new Handler(_ => Ok("{}"));
@@ -145,7 +145,7 @@ public class TitleProviderTest : IDisposable
         Assert.Equal(1, await online.RefreshTitleDbAsync("US.en", TestContext.Current.CancellationToken));
         cache.ClearCache();
         Assert.Equal("Updated title", (await cache.GetTitleInfoAsync(TitleId))!.Name);
-        Assert.Contains("Updated title", File.ReadAllText(Path.Combine(_cacheDirectory, "US.en.json")));
+        Assert.Contains("Updated title", File.ReadAllText(Path.Combine(_cacheDirectory, "blawar", "titledb", "US.en.json")));
     }
 
     [Fact]
@@ -166,7 +166,7 @@ public class TitleProviderTest : IDisposable
         Assert.Contains("Alternate title", File.ReadAllText(Path.Combine(_cacheDirectory, "luketanti", "titledb", "US.en.json")));
         settings.TitleDbRepository = "blawar/titledb";
         Assert.Equal("Until Then", (await cache.GetTitleInfoAsync(TitleId))!.Name);
-        Assert.Contains("Until Then", File.ReadAllText(Path.Combine(_cacheDirectory, "US.en.json")));
+        Assert.Contains("Until Then", File.ReadAllText(Path.Combine(_cacheDirectory, "blawar", "titledb", "US.en.json")));
     }
 
     [Fact]
@@ -177,10 +177,11 @@ public class TitleProviderTest : IDisposable
         var online = new OnlineTitleInfoService(new AppSettings { TitleInfoProvider = TitleInfoProvider.GitHubTitleDb, TitleDbRegion = "US.en" },
             httpClient: client, cacheDirectory: _cacheDirectory);
         Assert.Equal("Until Then", (await online.GetTitleInfoAsync(TitleId))!.Name);
-        var before = File.ReadAllText(Path.Combine(_cacheDirectory, "US.en.json"));
+        var path = Path.Combine(_cacheDirectory, "blawar", "titledb", "US.en.json");
+        var before = File.ReadAllText(path);
         json = "{}";
         await Assert.ThrowsAsync<JsonException>(() => online.RefreshTitleDbAsync("US.en", TestContext.Current.CancellationToken));
-        Assert.Equal(before, File.ReadAllText(Path.Combine(_cacheDirectory, "US.en.json")));
+        Assert.Equal(before, File.ReadAllText(path));
         Assert.Equal("Until Then", (await online.GetTitleInfoAsync(TitleId))!.Name);
     }
 

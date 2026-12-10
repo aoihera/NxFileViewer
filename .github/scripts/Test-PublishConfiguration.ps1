@@ -21,7 +21,7 @@ try {
     $named.Applications=@('AvaloniaViewer');$named.RuntimeIdentifiers=@('linux-arm64')
     Save-PublishConfiguration $named $path 'Linux ARM'
     $active=Read-PublishConfiguration $path
-    $original=Read-PublishConfiguration $path 'Release'
+    $original=Read-PublishConfiguration $path 'Default'
     if($active.RuntimeIdentifiers[0] -ne 'linux-arm64' -or $original.Applications.Count -ne 2){throw 'Named profiles did not preserve the other selections.'}
     $missing=$false;try{Read-PublishConfiguration $path 'Does not exist' | Out-Null}catch{$missing=$true}
     if(!$missing){throw 'Missing profile was accepted.'}
@@ -31,7 +31,7 @@ try {
     if($legacyConfig.Applications.Count -ne 2){throw 'Legacy flat configuration did not load.'}
     Save-PublishConfiguration $legacyConfig $legacy 'Windows'
     $upgraded=Read-PublishProfileStore $legacy
-    if($upgraded.SchemaVersion -ne 2 -or @($upgraded.Profiles.PSObject.Properties).Count -ne 4){throw 'Legacy configuration was not preserved when adding a profile.'}
+    if($upgraded.SchemaVersion -ne 2 -or @($upgraded.Profiles.PSObject.Properties).Count -ne 3){throw 'Legacy configuration was not preserved when adding a profile.'}
     # Exercise the same dynamic-module boundary as WinForms GetNewClosure events.
     # Construct the API in a temporary function scope, then invoke it after return.
     function Create-CallbackApi {
@@ -49,7 +49,7 @@ try {
     }.GetNewClosure()
     $callbackResult=& $callback
     if($callbackResult.OutputDirectory -ne 'callback-output'){throw 'GUI callback scope lost its configuration helpers.'}
-    if((Read-PublishProfileStore $callbackPath).ActiveProfile -ne 'Release'){throw 'Saving a GUI profile unexpectedly changed the start profile.'}
+    if((Read-PublishProfileStore $callbackPath).ActiveProfile -ne 'Default'){throw 'Saving a GUI profile unexpectedly changed the start profile.'}
     $startCallback={
         $api.SetStartProfile($callbackPath,'77')
         $draft=$api.NewConfiguration()
@@ -60,35 +60,38 @@ try {
     $defaultResult=& $startCallback
     if($defaultResult.OutputDirectory -ne 'callback-output' -or (Read-PublishProfileStore $callbackPath).ActiveProfile -ne '77'){throw 'Explicit start profile was not retained after saving another profile.'}
     if((Read-PublishConfiguration $callbackPath 'Another profile').OutputDirectory -ne 'another-profile-output'){throw 'Explicit profile selection no longer overrides the start profile.'}
-    foreach($change in @('UnknownApp','NoRuntimeVariant','RetiredApp','CopyMissingVariant','UnknownProperty')) {
+    foreach($change in @('UnknownApp','NoRuntimeVariant','RetiredApp','InvalidCopyRuntime','UnknownProperty')) {
         $bad=New-PublishConfiguration
         switch($change){
             UnknownApp {$bad.Applications=@('not-an-app')}
             NoRuntimeVariant {$bad.WithDotNet=$false;$bad.WithoutDotNet=$false}
             RetiredApp {$bad.Applications=@('WpfViewer')}
-            CopyMissingVariant {$bad.CopyExecutables=$true;$bad.RuntimeIdentifiers=@('win-arm64')}
+            InvalidCopyRuntime {$bad.CopyRuntimeIdentifier='invalid'}
             UnknownProperty {$bad|Add-Member -NotePropertyName Command -NotePropertyValue 'not allowed'}
         }
         $rejected=$false;try{Assert-PublishConfiguration $bad}catch{$rejected=$true}
         if(!$rejected){throw "Invalid configuration accepted: $change"}
     }
     $newStore=Read-PublishProfileStore (Join-Path $root 'new-install.conf')
-    if ($newStore.ActiveProfile -ne 'Release' -or ($newStore.Profiles.PSObject.Properties.Name -join ',') -ne 'Release,Prerelease') {
-        throw 'Expected only Release and Prerelease presets, with Release active.'
+    if ($newStore.ActiveProfile -ne 'Default' -or ($newStore.Profiles.PSObject.Properties.Name -join ',') -ne 'Default') {
+        throw 'Expected only the Default template.'
+    }
+    $zipDefault = $newStore.Profiles.Default
+    Assert-PublishConfiguration $zipDefault
+    if (($zipDefault.Applications -join ',') -ne 'AvaloniaViewer' -or $zipDefault.OutputDirectory -ne 'Publish' -or
+        ($zipDefault.Extras -join ',') -ne 'Explorer' -or !$zipDefault.FirmwareHashes -or $zipDefault.CopyExecutables -or
+        @($zipDefault.TargetOutputs.PSObject.Properties).Count -ne 14 -or
+        @($zipDefault.TargetOutputs.PSObject.Properties | Where-Object { $_.Value.WithDotNet -ne 'Zip' -or $_.Value.WithoutDotNet -ne 'Zip' }).Count) {
+        throw 'The first-run profile must select both ZIP variants for every supported target.'
     }
     foreach ($name in @('Release','Prerelease')) {
-        $preset = Read-PublishConfiguration (Join-Path $root 'new-install.conf') $name
-        if (($preset.Applications -join ',') -ne 'AvaloniaViewer,AvaloniaLogViewer' -or
-            ($preset.RuntimeIdentifiers -join ',') -ne 'win-x64,win-x86,win-arm64,linux-x64,linux-arm64,osx-x64,osx-arm64' -or
-            ($preset.Extras -join ',') -ne 'Explorer,UpdateCompatibility' -or $preset.OutputDirectory -ne "Publish/$name" -or
-            !$preset.WithDotNet -or !$preset.WithoutDotNet -or !$preset.CreateZipArchives -or !$preset.FirmwareHashes -or
-            $preset.ExplorerOutputFormat -ne 'Zip' -or $preset.CopyExecutables) {
-            throw "$name preset does not match the GitHub release packages."
+        $custom = New-PublishConfiguration
+        $custom.OutputDirectory = "custom-$name-output"
+        Save-PublishConfiguration $custom $path $name
+        if ((Read-PublishConfiguration $path $name).OutputDirectory -ne $custom.OutputDirectory) {
+            throw "User-defined profile $name was lost."
         }
     }
-    $preset.OutputDirectory='custom-prerelease-output'
-    Save-PublishConfiguration $preset $path 'Prerelease'
-    if((Read-PublishConfiguration $path 'Prerelease').OutputDirectory -ne 'custom-prerelease-output'){throw 'Predefined profile overwrote a user customization.'}
     $stub=@'
 param($Framework,$OutputDirectory,$Applications,$RuntimeIdentifiers,$RuntimeVariants,[switch]$AllTargets,[switch]$NoCopy,[switch]$SkipFirmwareHashes,$Version,[switch]$ExecutableOnly,$CopyTo,$CopyRuntime,$CopyRuntimeIncludesDotNet)
 $PSBoundParameters | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $PSScriptRoot ('backend-'+$Framework+'.json')) -Encoding UTF8

@@ -1,0 +1,111 @@
+<Project>
+  <UsingTask TaskName="ReadViewerBuildIdentity" TaskFactory="RoslynCodeTaskFactory"
+             AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Repository ParameterType="System.String" Required="true" />
+      <Inputs ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
+      <DetectedCommit ParameterType="System.String" />
+      <DetectedState ParameterType="System.String" />
+      <SourceId ParameterType="System.String" Output="true" />
+      <Commit ParameterType="System.String" Output="true" />
+      <State ParameterType="System.String" Output="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System.Collections.Generic" />
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.Security.Cryptography" />
+      <Using Namespace="System.Text" />
+      <Using Namespace="System.Text.RegularExpressions" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        var sourceId = Environment.GetEnvironmentVariable("NXFV_SOURCE_ID") ?? "";
+        var sourceState = Environment.GetEnvironmentVariable("NXFV_SOURCE_STATE");
+        var inheritedIdentity = Regex.IsMatch(sourceId, @"\A[0-9a-fA-F]{64}\z");
+        var useInheritedGit = inheritedIdentity || !string.IsNullOrEmpty(sourceState);
+        var revision = useInheritedGit || string.IsNullOrEmpty(DetectedCommit)
+            ? Environment.GetEnvironmentVariable("NXFV_SOURCE_COMMIT") ?? Environment.GetEnvironmentVariable("GITHUB_SHA") ?? ""
+            : DetectedCommit;
+        var state = useInheritedGit || string.IsNullOrEmpty(DetectedCommit) ? sourceState : DetectedState;
+        Commit = Regex.IsMatch(revision, @"\A(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})\z") ? revision.ToLowerInvariant() : "";
+        State = state == "clean" || state == "dirty" ? state : "unknown";
+        if (inheritedIdentity)
+        {
+            SourceId = sourceId.ToLowerInvariant();
+            return true;
+        }
+
+        var root = Path.GetFullPath(Repository).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var prefix = root + Path.DirectorySeparatorChar;
+        var files = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        foreach (var item in Inputs)
+        {
+            var file = item.GetMetadata("FullPath");
+            if (file.StartsWith(prefix, Path.DirectorySeparatorChar == '\\' ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal) && File.Exists(file))
+                files[file.Substring(prefix.Length).Replace('\\', '/')] = file;
+        }
+        var textExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            { ".cs", ".axaml", ".xaml", ".json", ".txt", ".props", ".targets", ".csproj", ".ps1" };
+        using (var combined = SHA256.Create())
+        using (var fileHash = SHA256.Create())
+        {
+            foreach (var pair in files)
+            {
+                var name = Encoding.UTF8.GetBytes(pair.Key + "\0");
+                combined.TransformBlock(name, 0, name.Length, name, 0);
+                byte[] digest;
+                if (textExtensions.Contains(Path.GetExtension(pair.Key)) || pair.Key == "LICENSE")
+                    digest = fileHash.ComputeHash(Encoding.UTF8.GetBytes(File.ReadAllText(pair.Value).Replace("\r\n", "\n").Replace("\r", "\n")));
+                else
+                    using (var stream = File.OpenRead(pair.Value)) digest = fileHash.ComputeHash(stream);
+                combined.TransformBlock(digest, 0, digest.Length, digest, 0);
+            }
+            combined.TransformFinalBlock(new byte[0], 0, 0);
+            SourceId = BitConverter.ToString(combined.Hash).Replace("-", "").ToLowerInvariant();
+        }
+
+      ]]></Code>
+    </Task>
+  </UsingTask>
+  <Target Name="AddViewerBuildIdentity" BeforeTargets="GetAssemblyAttributes" Condition="'$(DesignTimeBuild)' != 'true'">
+    <PropertyGroup>
+      <_ViewerRepository>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)/../..'))</_ViewerRepository>
+      <_ViewerGitRoot>$(_ViewerRepository.Replace('\', '/'))</_ViewerGitRoot>
+      <_ViewerNetworkCheckout>$(_ViewerGitRoot.StartsWith('//'))</_ViewerNetworkCheckout>
+      <_ViewerGitRoot Condition="$(_ViewerGitRoot.StartsWith('//')) and '$(OS)' == 'Windows_NT'">%25%25(prefix)/$(_ViewerGitRoot)</_ViewerGitRoot>
+    </PropertyGroup>
+    <Exec Condition="'$(ViewerSourceIdentityOnly)' != 'true' and '$(NXFV_SOURCE_ID)' == '' and '$(NXFV_SOURCE_STATE)' == '' and Exists('$(_ViewerRepository)/.git')" WorkingDirectory="$(MSBuildToolsPath)"
+          Command="git --no-optional-locks -C &quot;$(_ViewerRepository)&quot; -c safe.directory=&quot;$(_ViewerGitRoot)&quot; rev-parse --verify HEAD"
+          ConsoleToMSBuild="true" EchoOff="true" StandardOutputImportance="Low" StandardErrorImportance="Low"
+          IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true" ContinueOnError="WarnAndContinue" Timeout="8000">
+      <Output TaskParameter="ConsoleOutput" ItemName="_ViewerGitRevisionOutput" />
+      <Output TaskParameter="ExitCode" PropertyName="_ViewerGitRevisionExit" />
+    </Exec>
+    <Exec Condition="'$(_ViewerGitRevisionExit)' == '0' and '$(_ViewerNetworkCheckout)' != 'true'" WorkingDirectory="$(MSBuildToolsPath)"
+          Command="git --no-optional-locks -C &quot;$(_ViewerRepository)&quot; -c safe.directory=&quot;$(_ViewerGitRoot)&quot; status --porcelain --untracked-files=normal"
+          ConsoleToMSBuild="true" EchoOff="true" StandardOutputImportance="Low" StandardErrorImportance="Low"
+          IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true" ContinueOnError="WarnAndContinue" Timeout="8000">
+      <Output TaskParameter="ConsoleOutput" ItemName="_ViewerGitStatus" />
+      <Output TaskParameter="ExitCode" PropertyName="_ViewerGitStatusExit" />
+    </Exec>
+    <PropertyGroup>
+      <_ViewerGitRevision Condition="'$(_ViewerGitRevisionExit)' == '0'">@(_ViewerGitRevisionOutput)</_ViewerGitRevision>
+      <_ViewerGitState Condition="'$(_ViewerGitStatusExit)' == '0' and '@(_ViewerGitStatus)' == ''">clean</_ViewerGitState>
+      <_ViewerGitState Condition="'$(_ViewerGitStatusExit)' == '0' and '@(_ViewerGitStatus)' != ''">dirty</_ViewerGitState>
+    </PropertyGroup>
+    <ItemGroup>
+      <_ViewerIdentityInput Include="**/*.cs;**/*.axaml" Exclude="$(DefaultItemExcludes);$(DefaultExcludesInProjectFolder);bin/**;obj/**" />
+      <_ViewerIdentityInput Include="../LibHac.NSZ/**/*.cs" Exclude="../LibHac.NSZ/**/bin/**;../LibHac.NSZ/**/obj/**;../LibHac.NSZ/bin/**;../LibHac.NSZ/obj/**" />
+      <_ViewerIdentityInput Include="@(EmbeddedResource);@(AvaloniaResource);@(ProjectReference);$(MSBuildProjectFullPath);../Directory.Build.props;$(MSBuildThisFileFullPath)" />
+    </ItemGroup>
+    <ReadViewerBuildIdentity Repository="$(_ViewerRepository)" Inputs="@(_ViewerIdentityInput)"
+                             DetectedCommit="$(_ViewerGitRevision)" DetectedState="$(_ViewerGitState)">
+      <Output TaskParameter="SourceId" PropertyName="_ViewerSourceId" />
+      <Output TaskParameter="Commit" PropertyName="_ViewerCommit" />
+      <Output TaskParameter="State" PropertyName="_ViewerSourceState" />
+    </ReadViewerBuildIdentity>
+    <ItemGroup>
+      <AssemblyMetadata Include="ViewerSourceId" Value="$(_ViewerSourceId)" />
+      <AssemblyMetadata Include="ViewerCommit" Value="$(_ViewerCommit)" />
+      <AssemblyMetadata Include="ViewerSourceState" Value="$(_ViewerSourceState)" />
+    </ItemGroup>
+  </Target>
+</Project>

@@ -10,6 +10,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Emignatik.NxFileViewer.Services;
+using Emignatik.NxFileViewer.Logging;
 
 namespace NxFileViewer.Avalonia;
 
@@ -27,15 +28,28 @@ public partial class MainWindow
         ProjectDiscordButton.IsVisible = sources.DiscordUrl != null;
         ProjectCoffeeButton.Tag = sources.BuyMeACoffeeUrl;
         ProjectCoffeeButton.IsVisible = sources.BuyMeACoffeeUrl != null;
+        ProjectPayPalButton.Tag = sources.PayPalUrl;
+        ProjectPayPalButton.IsVisible = sources.PayPalUrl != null;
+        ProjectSupportPanel.IsVisible = ProjectCoffeeButton.IsVisible || ProjectPayPalButton.IsVisible;
         var assembly = typeof(MainWindow).Assembly;
         var version = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0]
             ?? assembly.GetName().Version?.ToString();
-        ProgramVersionText.Text = "NxFileViewer Fork v" + version;
+        ProgramVersionText.Text = $"{ViewerBrand.DisplayName} v{version}";
         Title = ProgramVersionText.Text;
         ProgramArchitectureText.Text = RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant();
         var runtimePackage = assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
             .Any(item => item.Key == "ViewerSelfContained" && item.Value == "true") ? _text.Info_WithRuntime : _text.Info_WithoutRuntime;
         ProgramRuntimeText.Text = $"{RuntimeInformation.FrameworkDescription} ({runtimePackage})";
+        ProgramDeliveryText.Text = SessionEnvironment.Capture().ProgramDelivery switch
+        {
+            "exe" => "EXE",
+            "bin" => "BIN",
+            "appimage" => "AppImage",
+            "app" => "macOS .app",
+            "docker" => "Docker",
+            _ => "—"
+        };
+        ProgramBuildText.Text = ViewerBuildIdentity.Display;
         CreditsText.Text = ReadInfoResource("Viewer.Credits");
         LicenseText.Text = ReadInfoResource("Viewer.License");
         ThirdPartyText.Text = ReadInfoResource("Viewer.ThirdPartyNotices");

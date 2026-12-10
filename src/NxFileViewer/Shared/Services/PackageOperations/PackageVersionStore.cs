@@ -77,10 +77,11 @@ public sealed class PackageVersionStore(IAppSettings settings, string? rootDirec
         if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path)) return false;
         if (component != PackageComponent.Kronos && !Path.GetFileName(path).Equals(component == PackageComponent.Rust ? PackageEnginePaths.RustExecutableName : PackageEnginePaths.DesktopExecutableName, StringComparison.OrdinalIgnoreCase)) return false;
         var directory = Path.GetFullPath(DirectoryOf(component, path));
-        var name = Path.GetFileName(directory);
-        if (!string.Equals(Path.GetDirectoryName(directory), Root, StringComparison.OrdinalIgnoreCase) ||
-            !name.StartsWith(Prefix(component), StringComparison.Ordinal) ||
-            !Guid.TryParseExact(name[Prefix(component).Length..], "N", out _) || !File.Exists(Executable(component, path))) return false;
+        var storage = Storage(component);
+        var active = Path.Combine(Path.GetDirectoryName(StatePath(component))!, "active");
+        if ((!string.Equals(directory, active, StringComparison.OrdinalIgnoreCase) &&
+             (!string.Equals(Path.GetDirectoryName(directory), Root, StringComparison.OrdinalIgnoreCase) || !storage.IsLegacyManagedPath(directory))) ||
+            !File.Exists(Executable(component, path))) return false;
         var metadata = Path.Combine(directory, "installation.json");
         if (!File.Exists(metadata) || new FileInfo(metadata).Length > 65536) return false;
         using var json = JsonDocument.Parse(File.ReadAllText(metadata));
@@ -97,7 +98,8 @@ public sealed class PackageVersionStore(IAppSettings settings, string? rootDirec
         {
             var path = Selected(component);
             var saved = Read(component);
-            if (string.IsNullOrWhiteSpace(path) && saved != null && Valid(component, Resolve(saved.Current)))
+            if ((string.IsNullOrWhiteSpace(path) || (!File.Exists(path) && !Directory.Exists(path) && Storage(component).IsLegacyManagedPath(path))) &&
+                saved != null && Valid(component, Resolve(saved.Current)))
             {
                 path = Resolve(saved.Current);
                 Select(component, path);
@@ -129,6 +131,8 @@ public sealed class PackageVersionStore(IAppSettings settings, string? rootDirec
     {
         try {
             var state = Read(component);
+            if (state != null && Storage(component).HasArchivedBackup() && Valid(component, Resolve(state.Current)) &&
+                string.Equals(Selected(component), Resolve(state.Current), StringComparison.OrdinalIgnoreCase)) return true;
             return state?.Previous != null && Valid(component, Selected(component)) &&
                 string.Equals(Selected(component), Resolve(state.Current), StringComparison.OrdinalIgnoreCase) && Valid(component, Resolve(state.Previous));
         } catch (Exception ex) when (ex is IOException or JsonException or ArgumentException) { return false; }
@@ -136,20 +140,35 @@ public sealed class PackageVersionStore(IAppSettings settings, string? rootDirec
     public void Rollback(PackageComponent component)
     {
         if (!CanRollback(component)) throw new InvalidOperationException("No previous managed package engine version.");
+        if (Storage(component).HasArchivedBackup())
+        {
+            Select(component, Storage(component).RestoreArchivedBackup());
+            return;
+        }
         var previous = Resolve(Read(component)!.Previous!);
         if (component != PackageComponent.Kronos) Storage(component).VerifyExecutable(previous);
         Select(component, previous);
         Synchronize();
     }
     public System.Collections.Generic.IReadOnlyList<string> OldVersions(PackageComponent component) =>
-        OldVersionCleanup.PackageEngineVersions(Root, Prefix(component), Executable(component, Selected(component)))
-            .Where(path => Valid(component, component == PackageComponent.Kronos ? path :
-                Path.Combine(path, component == PackageComponent.Rust ? PackageEnginePaths.RustExecutableName : PackageEnginePaths.DesktopExecutableName))).ToArray();
+        Storage(component).ArchivedBackups().Concat(
+            OldVersionCleanup.PackageEngineVersions(Root, Prefix(component), Executable(component, Selected(component)))
+                .Where(path => Valid(component, component == PackageComponent.Kronos ? path :
+                    Path.Combine(path, component == PackageComponent.Rust ? PackageEnginePaths.RustExecutableName : PackageEnginePaths.DesktopExecutableName)))).ToArray();
+
+    internal void ActivateInstalled(PackageComponent component, string path)
+    {
+        if (!Valid(component, path)) throw new InvalidDataException("Invalid package engine installation.");
+        var metadata = PluginVersionStorage.Metadata(DirectoryOf(component, path)) ??
+            throw new InvalidDataException("Missing package engine installation metadata.");
+        Select(component, Storage(component).Publish(path, metadata));
+    }
     public void Remove(PackageComponent component, System.Collections.Generic.IReadOnlyList<string> paths)
     {
         foreach (var path in paths)
         {
             if (!OldVersions(component).Contains(path, StringComparer.OrdinalIgnoreCase)) throw new IOException("Version is no longer safe to remove.");
+            if (Storage(component).RemoveArchivedBackup(Path.GetFullPath(path))) continue;
             OldVersionCleanup.DeletePackageEngineVersion(Root, Prefix(component), path, Executable(component, Selected(component)));
         }
         var state = Read(component);

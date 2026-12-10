@@ -1,5 +1,5 @@
 <#
-    Default: show GUI using publish.ps1.conf/defaults; auto-build after 10 seconds without input.
+    Default: build ZIPs in Publish if no profile file exists; otherwise open the menu on Windows.
     -Gui edits/saves the configuration. -GitHub builds all CI release artifacts.
     -ReleasePackages builds the Avalonia release and update metadata.
     -AppImage (Linux, appimagetool on PATH) or -Dmg (macOS) adds a native Avalonia package.
@@ -46,6 +46,7 @@ param(
     [switch]$Avalonia,
     [switch]$All,
     [switch]$ReleasePackages,
+    [switch]$InstallMissingTools,
     [ValidateSet('Explorer','Updater','UpdateManifest','AvaloniaZipMetadata','UpdateCompatibility','CompatibilityWin40','CompatibilityWpf41','CompatibilityAvaloniaBeta1')][string[]]$Extras=@(),
     [ValidateSet('Zip','Folder','Both')][string]$ExplorerOutputFormat='Zip',
     [ValidateSet('x64','x86','arm64')][string[]]$ExtraWindowsArchitectures=@('x64','x86','arm64'),
@@ -92,8 +93,13 @@ if ($Profile -and ($nativePackage -or $individualSelection -or $ReleasePackages)
 if (!$nativePackage -and !$GitHub -and !$ReleasePackages -and !$individualSelection) {
     . (Join-Path $PSScriptRoot 'tools/Publish-Configuration.ps1')
     if (!$ConfigFile) { $ConfigFile = Join-Path $PSScriptRoot 'publish.ps1.conf' }
+    $hasConfig = Test-Path -LiteralPath $ConfigFile -PathType Leaf
     $config = Read-PublishConfiguration $ConfigFile $Profile
     if ($All) { $config = New-PublishConfiguration }
+    if ($InstallMissingTools) {
+        $config | Add-Member -NotePropertyName InstallLocalTools -NotePropertyValue $true -Force
+        $config | Add-Member -NotePropertyName InstallSshTools -NotePropertyValue $true -Force
+    }
     if ($Avalonia) { $config.Applications=@('AvaloniaViewer','AvaloniaLogViewer') }
     if ($SkipLogViewer) { $config.Applications=@($config.Applications | Where-Object { $_ -notlike '*LogViewer' }) }
     if ($PSBoundParameters.ContainsKey('OutputDirectory')) { $config.OutputDirectory=$OutputDirectory }
@@ -112,18 +118,37 @@ if (!$nativePackage -and !$GitHub -and !$ReleasePackages -and !$individualSelect
             $row.WithoutDotNet = if (!$WithoutDotNet) { 'Off' } elseif ($without -eq 'Off') { $with } else { $without }
         }
     }
-    $showMenu = $Gui -or (!$NoGui -and !$Avalonia -and !$All -and !$SkipLogViewer -and !$AvaloniaRuntimeIdentifiers.Count -and !$WithDotNet -and !$WithoutDotNet)
+    $showMenu = $Gui -or ($hasConfig -and [Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT -and
+        !$NoGui -and !$Avalonia -and !$All -and !$SkipLogViewer -and !$AvaloniaRuntimeIdentifiers.Count -and !$WithDotNet -and !$WithoutDotNet)
     if ($showMenu) {
         $config = Show-PublishConfigurationMenu $config $ConfigFile $Profile $PSScriptRoot $Version
         if ($null -eq $config) { return }
         $Version = $null
     }
-    Invoke-PublishConfiguration $config $PSScriptRoot $Version
+    . (Join-Path $PSScriptRoot 'tools/Publish-BuildIdentity.ps1')
+    $previousSourceId = $env:NXFV_SOURCE_ID
+    $previousSourceCommit = $env:NXFV_SOURCE_COMMIT
+    $previousSourceState = $env:NXFV_SOURCE_STATE
+    try {
+        if ('AvaloniaViewer' -in $config.Applications -or $config.DockerTest.Enabled) {
+            Initialize-PublishSourceIdentity $PSScriptRoot
+        }
+        Invoke-PublishConfiguration $config $PSScriptRoot $Version -BestEffort:(!$hasConfig -and (!$Profile -or $Profile -eq 'Default') -and !$All)
+    } finally {
+        $env:NXFV_SOURCE_ID = $previousSourceId
+        $env:NXFV_SOURCE_COMMIT = $previousSourceCommit
+        $env:NXFV_SOURCE_STATE = $previousSourceState
+    }
     return
 }
 $AvaloniaSelection = $nativePackage -or $AvaloniaOnly -or $AvaloniaViewer -or $AvaloniaLogViewer
 if ($AvaloniaSelection -and ($SelectedExeVariants -or $LogViewerOnly -or ($SkipLogViewer -and !$nativePackage))) { throw 'Do not combine Avalonia-only choices with individual executable selectors or LogViewer-only publishing.' }
 if (!$AvaloniaSelection -and ($AvaloniaRuntimeIdentifiers.Count -or $WithDotNet -or $WithoutDotNet)) { throw 'Use Avalonia target/runtime filters with -AvaloniaOnly, -AvaloniaViewer or -AvaloniaLogViewer.' }
+if ($InstallMissingTools -and !$Extras.Count -and !$GitHub) {
+    if ($AppImage -and !$IsLinux) { throw 'AppImage packaging requires Linux.' }
+    if ($Dmg -and !$IsMacOS) { throw 'DMG packaging requires macOS.' }
+    & (Join-Path $PSScriptRoot 'tools/Install-PublishLocalTools.ps1') -RepositoryRoot $PSScriptRoot -AppImage:$AppImage
+}
 function Publish-AvaloniaSelection {
     $options = @{ OutputDirectory = $OutputDirectory; SkipFirmwareHashes = $true; AllTargets = $true; NoCopy = $true }
     if ($Version) { $options.Version = $Version }

@@ -77,6 +77,8 @@ The compatibility step creates old-name Avalonia ZIPs with the manifest format b
 
 Windows Avalonia ZIPs include `nxfileviewer-package.json` for older manifest-aware Windows installers and `nxfileviewer-viewer.json` for the current Avalonia updater. The release manifest `nxfileviewer-update.json` lists portable Avalonia packages and, when compatibility packages are enabled, maps Windows architectures and .NET variants to the appropriate ZIP for older updaters. Keep the application ID `NxFileViewerFork` stable across releases.
 
+The Avalonia updater reads the Viewer manifest during update preparation. When it installs a portable update, it leaves both package manifests out of the installation and saves any previous copies alongside the old executable in the update backup.
+
 The following repository-move and migration settings describe the manifest-aware Windows updater and compatibility installer.
 
 `UpdateSources` accepts legacy GitHub names and typed GitHub, GitLab, Forgejo or independent HTTPS-manifest sources. See [update source configuration](../src/config/Update-sources.md) for formats and portable hosting. To prepare a move, publish an update containing both the new and old repositories before moving. After successful installation they are remembered in `NxFileViewerFork.update-state.json`; failed installations roll this state back. Checks try the remembered sources and choose the highest eligible version found. GitHub downloads must belong to the supplying repository. Native GitLab/Forgejo addresses use the configured origin; independent HTTPS manifests can explicitly name download hosts/CDNs. A nonempty UpdateSources list replaces the remembered list after installation. Include both repositories during the transition; a later release can explicitly remove the old source. Without local update state, the original repository is the initial source. Installations that missed the preparatory update still need a working old location or a manual update; keep the old source available during the transition. This uses the existing GitHub/HTTPS trust model and asset digests, not a separate developer-signature system.
@@ -141,7 +143,11 @@ These features require this new updater. Already distributed older versions do n
 
 ## Request cache and GitHub limits
 
-Viewer, managed-plugin, TitleDB and firmware-hash update checks share GitHub metadata requests. Automatic startup checks reuse successful responses for six hours. NSZ no longer checks installed plugin versions before conversion; plugin updates are requested manually under Updates. Missing plugins can still be installed on demand. Metadata is stored under `Plugins/CacheUpdates` beside the executable and survives restarts. Manual checks request fresh metadata; simultaneous requests for the same endpoint reuse a completed in-flight response.
+Viewer, managed-plugin, TitleDB and firmware-hash update checks share GitHub metadata requests. Automatic startup checks reuse successful responses for six hours. NSZ no longer checks installed plugin versions before conversion; plugin updates are requested manually under Updates. Missing plugins can still be installed on demand. Metadata is stored under `Plugins/CacheUpdates` in the active data folder and survives restarts. Manual checks request fresh metadata; simultaneous requests for the same endpoint reuse a completed in-flight response.
+
+The Avalonia viewer stores application update downloads and backups under `Updates` in its active data folder. Each installation has its own subfolder there. Completed backups use ZIP files on Windows, Linux and macOS. Their names use the version and release date when known (for example `NxFileViewerFork-v1.2.2-2026-11-23.zip`). If release metadata is unavailable, the file date is used. On macOS the archived app bundle no longer appears as a separate app in Launchpad.
+
+Managed plugins use a fixed `active` folder for each component, such as `Plugins/NSZ/active`. Their ZIP backups live in the component's `Backups` folder. `Plugins/plugin-versions.json` records the active installation, previous archives and their metadata using relative paths. Startup requires migration when it detects a recognized older plugin layout. After the catalog records the active installation, obsolete per-plugin pointers are removed. External plugin paths are preserved.
 
 GitHub API limits are detected from 403/429 responses and rate-limit headers. The viewer respects `Retry-After` and `X-RateLimit-Reset` and persists the cooldown across restarts. During that time it shows the next permitted check time. If a response was saved, its result remains visible. Automatic startup checks omit the saved-result date suffix; manual checks retain it when showing cached data. Otherwise the component is shown as unavailable for checking, not as up to date. An ordinary access-denied response is still treated as an error. No GitHub account or token is required.
 
@@ -191,6 +197,8 @@ This action asks for confirmation and uses the verified installer.
 
 ## Removing old versions
 
+After a successful update, the Avalonia viewer and its managed plugins keep up to three backups per installation or plugin, in addition to the active version. The current rollback target is kept within that limit. Cleanup leaves locked files and folders that cannot be safely identified or removed in place.
+
 Use **Remove old versions** in the Update Center for the application, NSZ or NxNandManager. Plugin Settings also offers the respective plugin cleanup buttons. The confirmation lists the exact managed paths and warns that the corresponding rollback versions will be lost.
 
 Plugin cleanup removes only inactive `version-<GUID>` directories. It preserves the registered active installation, configured custom executables, folders containing `.keys` files, locked files and directory links. It clears rollback references before removing a previous installation. Missing or invalid active-state metadata prevents cleanup.
@@ -206,9 +214,9 @@ The Updates page provides separate NSZ **Clear download cache** and Kronos
 **Remove old GUI sessions** actions. Both show the exact candidates and require
 confirmation. They do not remove installed plugin versions.
 
-The download action only deletes recognized SHA-256-named .download files from
-the managed NSZ Downloads folder. Locked files and unrelated files are retained.
-A later installation may download the archives again.
+Successful NSZ installation clears recognized SHA-256-named `.download` files
+from the managed Downloads folder. Failed installation keeps them for retry.
+The manual action can clear those files at any time. Locked and unrelated files are retained.
 
 The session action permanently removes the selected workspaces, including their
 generated output and settings; its confirmation explicitly explains this.

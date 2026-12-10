@@ -23,7 +23,7 @@ internal static class LinuxDesktopLauncher
         var launcher = Path.Combine(Directory.CreateDirectory(directory).FullName, id + ".desktop");
         var command = executable.Replace("\\", "\\\\").Replace("\"", "\\\"")
             .Replace(((char)96).ToString(), "\\" + (char)96).Replace("$", "\\$").Replace("%", "%%");
-        var contents = "[Desktop Entry]\nType=Application\nName=NxFileViewer Fork\n" +
+        var contents = $"[Desktop Entry]\nType=Application\nName={EscapeValue(ViewerBrand.DisplayName)}\n" +
             $"Exec=\"{EscapeValue(command)}\" %F\nIcon={EscapeValue(icon)}\nTerminal=false\nCategories=Utility;\n";
         WriteAtomically(launcher, output =>
         {

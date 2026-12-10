@@ -1,4 +1,4 @@
-<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="NxFileViewer.Avalonia.MainWindow" Title="NxFileViewer Fork" Icon="/Icons/Icon.ico" Width="1400" Height="850" MinWidth="1000" MinHeight="600" DragDrop.AllowDrop="True">
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="NxFileViewer.Avalonia.MainWindow" Icon="/Icons/Icon.ico" Width="1400" Height="850" MinWidth="1000" MinHeight="600" DragDrop.AllowDrop="True">
   <Window.Resources>
     <DataTemplate x:Key="MissingKeysWarningTemplate">
     <Border Classes="overview-group" BorderBrush="{DynamicResource FontBrush.Error}">
@@ -41,7 +41,7 @@
         <ScrollViewer VerticalScrollBarVisibility="Auto">
           <StackPanel HorizontalAlignment="Stretch" VerticalAlignment="Center" MaxWidth="1080" Margin="16,20">
             <Image Source="/Icons/Icon.ico" Width="72" Height="72" Margin="0,0,0,16" />
-            <TextBlock Text="NxFileViewer Fork" FontSize="30" Margin="0,0,0,24" HorizontalAlignment="Center" />
+            <TextBlock x:Name="HomeProgramName" FontSize="30" Margin="0,0,0,24" HorizontalAlignment="Center" />
             <Border x:Name="HomeKeysWarning" BorderBrush="{DynamicResource FontBrush.Warning}" BorderThickness="1" Padding="12" Margin="0,0,0,12">
               <StackPanel Spacing="6">
                 <TextBlock Text="⚠ prod.keys" Foreground="{DynamicResource FontBrush.Warning}" FontWeight="Bold" />
@@ -1230,14 +1230,28 @@
               <TextBlock x:Name="ProgramRuntimeText" Margin="0,0,0,8" />
               <TextBlock Text="{Binding Info_Interface, StringFormat='{}{0} · Avalonia'}" Margin="0,0,0,8" />
             </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,4">
+              <TextBlock Text="{Binding Info_ProgramDelivery}" />
+              <TextBlock x:Name="ProgramDeliveryText" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,12">
+              <TextBlock Text="Build" />
+              <SelectableTextBlock x:Name="ProgramBuildText" />
+            </StackPanel>
             <TextBlock Text="{Binding Info_Description}" TextWrapping="Wrap" Margin="0,0,0,12" />
             <Button x:Name="ProjectGitHubButton" Click="OpenInfoLink" HorizontalAlignment="Left" Margin="0,0,0,8" />
             <WrapPanel Margin="0,0,0,16">
               <Button Content="{Binding Info_Report}" Click="OpenFeedback" Margin="0,0,8,0" />
               <Button x:Name="PollsInfoButton" Content="{Binding Info_Polls}" Click="OpenPolls" Margin="0,0,8,0" />
               <Button x:Name="ProjectDiscordButton" Content="Discord" Click="OpenInfoLink" Margin="0,0,8,0" />
-              <Button x:Name="ProjectCoffeeButton" Content="{Binding Info_Coffee}" Click="OpenInfoLink" />
             </WrapPanel>
+            <StackPanel x:Name="ProjectSupportPanel" Spacing="6" Margin="0,0,0,16">
+              <TextBlock Text="{Binding Info_SupportMe}" FontWeight="SemiBold" />
+              <WrapPanel>
+                <Button x:Name="ProjectCoffeeButton" Content="{Binding Info_Coffee}" Click="OpenInfoLink" Margin="0,0,8,0" />
+                <Button x:Name="ProjectPayPalButton" Content="PayPal" Click="OpenInfoLink" />
+              </WrapPanel>
+            </StackPanel>
             <TextBlock Text="{Binding Info_SupportId}" Margin="0,0,0,6" />
             <TextBox x:Name="SupportIdentityText" IsReadOnly="True" />
             <WrapPanel Margin="0,6,0,0">
@@ -1246,18 +1260,6 @@
               <Button x:Name="SearchSupportButton" Content="{Binding Info_SearchReports}" Click="SearchSupportIdentity" />
             </WrapPanel>
             <TextBlock x:Name="SupportIdentityStatus" TextWrapping="Wrap" Margin="0,6,0,12" />
-            <TextBlock Text="{Binding Info_Credits}" FontWeight="Bold" Margin="0,12" />
-            <TextBlock x:Name="CreditsText" TextWrapping="Wrap" />
-            <TextBlock Text="{Binding Info_Licenses}" FontWeight="Bold" Margin="0,12" />
-            <StackPanel Spacing="4">
-
-              <ToggleButton x:Name="LicenseToggle" Classes="neutral-disclosure" />
-              <TextBox x:Name="LicenseText" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="320"
-                       IsVisible="{Binding IsChecked, ElementName=LicenseToggle}" />
-              <ToggleButton x:Name="ThirdPartyToggle" Classes="neutral-disclosure" />
-              <TextBox x:Name="ThirdPartyText" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="320"
-                       IsVisible="{Binding IsChecked, ElementName=ThirdPartyToggle}" />
-            </StackPanel>
             <TextBlock Text="{Binding Info_Shortcuts}" FontWeight="Bold" Margin="0,16,0,12" />
             <Grid ColumnDefinitions="160,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="10">
               <TextBlock Text="Ctrl+O" FontWeight="Bold" />
@@ -1277,6 +1279,17 @@
               <TextBlock Grid.Row="7" Text="F9" FontWeight="Bold" />
               <TextBlock Grid.Row="7" Grid.Column="1" Text="{Binding MenuItem_OpenTitleWebPage}" />
             </Grid>
+            <TextBlock Text="{Binding Info_Credits}" FontWeight="Bold" Margin="0,12" />
+            <TextBlock x:Name="CreditsText" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding Info_Licenses}" FontWeight="Bold" Margin="0,12" />
+            <StackPanel Spacing="4">
+              <ToggleButton x:Name="LicenseToggle" Classes="neutral-disclosure" />
+              <TextBox x:Name="LicenseText" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="320"
+                       IsVisible="{Binding IsChecked, ElementName=LicenseToggle}" />
+              <ToggleButton x:Name="ThirdPartyToggle" Classes="neutral-disclosure" />
+              <TextBox x:Name="ThirdPartyText" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="320"
+                       IsVisible="{Binding IsChecked, ElementName=ThirdPartyToggle}" />
+            </StackPanel>
           </StackPanel>
         </ScrollViewer>
       </TabItem>

@@ -48,6 +48,7 @@ jobs:
 
             docker buildx build --platform linux/amd64,linux/arm64 \
               --file "$dockerfile" \
+              --build-arg "NXFV_SOURCE_COMMIT=$GITHUB_SHA" --build-arg NXFV_SOURCE_STATE=clean \
               --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
               --label "org.opencontainers.image.revision=$GITHUB_SHA" \
               "${tags[@]}" --push .

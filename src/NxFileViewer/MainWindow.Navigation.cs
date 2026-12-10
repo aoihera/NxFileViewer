@@ -46,6 +46,14 @@ public partial class MainWindow
             }
             catch (System.Runtime.InteropServices.COMException error) { LogSession("WARN", error.Message); }
         }
+        if (OperatingSystem.IsLinux() && File.Exists(source))
+        {
+            try
+            {
+                if (await LinuxFileLocation.RevealAsync(source)) return;
+            }
+            catch (System.ComponentModel.Win32Exception error) { LogSession("WARN", error.Message); }
+        }
         if (Path.GetDirectoryName(source) is { } directory && Directory.Exists(directory)) await OpenLocalDirectoryAsync(directory);
     }
 

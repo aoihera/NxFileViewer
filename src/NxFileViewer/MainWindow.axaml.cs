@@ -25,6 +25,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        Title = HomeProgramName.Text = ViewerBrand.DisplayName;
         Entries.AddHandler(TreeViewItem.ExpandedEvent, EntryExpanded);
         NandTabIcon.Source = HomeNandIcon.Source = NandPluginIcon.Source = WorkspaceIcons.Read("NandIcon");
         NszPluginIcon.Source = WorkspaceIcons.Read("NszPluginIcon");

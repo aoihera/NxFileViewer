@@ -20,13 +20,12 @@ public sealed class FirmwareReferenceStoreTest : IDisposable
         File.WriteAllText(Path.Combine(_root, "prod.keys"), "private data");
     }
     [Fact]
-    public void ManualUpdatePublishesValidatedSetAndKeepsPreviousFolder()
+    public void ManualUpdatePublishesValidatedSetWithoutKeepingPreviousFolder()
     {
         FirmwareReferenceStore.Save(new Dictionary<string,string> { ["new.json"] = Manifest }, _root, TestContext.Current.CancellationToken);
         Assert.Equal(Manifest, File.ReadAllText(Path.Combine(_root, "Plugins", "fwhashes", "new.json")));
         Assert.False(File.Exists(Path.Combine(_root, "Plugins", "fwhashes", "old.json")));
-        var backup = Assert.Single(Directory.GetDirectories(Path.Combine(_root, "Plugins"), "fwhashes-backup-*"));
-        Assert.Equal("previous data", File.ReadAllText(Path.Combine(backup, "old.json")));
+        Assert.Equal(Path.Combine(_root, "Plugins", "fwhashes"), Assert.Single(Directory.GetDirectories(Path.Combine(_root, "Plugins"))));
         Assert.Equal("private data", File.ReadAllText(Path.Combine(_root, "prod.keys")));
     }
     [Fact]

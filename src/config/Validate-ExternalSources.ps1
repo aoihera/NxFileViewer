@@ -42,7 +42,7 @@ if ($config.PSObject.Properties.Name -contains 'PluginPlatforms') {
   }
  }
 }
-foreach ($link in @($config.DiscordUrl,$config.BuyMeACoffeeUrl)) {
+foreach ($link in @($config.DiscordUrl,$config.BuyMeACoffeeUrl,$config.PayPalUrl)) {
  if ($null -eq $link) { continue }
  $uri = $null
  if ($link -isnot [string] -or $link.Length -gt 4096 -or $link -match '[\x00-\x1f\x7f-\x9f]' -or ![Uri]::TryCreate($link,[UriKind]::Absolute,[ref]$uri) -or $uri.Scheme -ne 'https' -or $uri.UserInfo -or $uri.Fragment) { throw 'Expected a public HTTPS project link without credentials or fragments.' }

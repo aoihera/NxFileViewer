@@ -223,6 +223,7 @@ public interface ILocalizationKeys : ILocalizationKeysBase
     string Info_Description { get; }
     string Info_Shortcuts { get; }
     string Info_Interface { get; }
+    string Info_ProgramDelivery { get; }
     string Info_Report { get; }
     string Info_ReportIssue { get; }
     string Info_Polls { get; }
@@ -240,6 +241,7 @@ public interface ILocalizationKeys : ILocalizationKeysBase
     string Info_License { get; }
     string Info_ThirdParty { get; }
     string Info_Coffee { get; }
+    string Info_SupportMe { get; }
     string SystemReport_Disable { get; }
     string SystemReport_Enable { get; }
     string SystemReport_ClosingHint { get; }
@@ -321,6 +323,33 @@ public interface ILocalizationKeys : ILocalizationKeysBase
     string Feedback_DeliveryReview { get; }
     string Feedback_IssueCreated { get; }
     string DataMigrationTitle { get; }
+    string DataLocation_Title { get; }
+    string DataLocation_Choose { get; }
+    string DataLocation_DeleteOthers { get; }
+    string DataLocation_DeleteDetails { get; }
+    string DataLocation_DeleteFailed { get; }
+    string DataLocation_Portable { get; }
+    string DataLocation_Documents { get; }
+    string DataLocation_Local { get; }
+    string DataLocation_Active { get; }
+    string DataLocation_Destination { get; }
+    string DataLocation_ExistingAtStartup { get; }
+    string DataLocation_Move { get; }
+    string DataLocation_RestartMove { get; }
+    string DataLocation_RestartMerge { get; }
+    string DataLocation_StartupOffer { get; }
+    string DataLocation_Preparing { get; }
+    string DataLocation_Copying { get; }
+    string DataLocation_Cleaning { get; }
+    string DataLocation_Moving { get; }
+    string DataLocation_Moved { get; }
+    string DataLocation_Complete { get; }
+    string DataLocation_Error { get; }
+    string DataLocation_Retry { get; }
+    string DataLocation_CancelMove { get; }
+    string PluginLayout_Title { get; }
+    string PluginLayout_Offer { get; }
+    string PluginLayout_Progress { get; }
     string DataMigrationConfirm { get; }
     string DataMigrationComplete { get; }
     string LinuxShortcuts { get; }
@@ -414,7 +443,7 @@ public interface ILocalizationKeys : ILocalizationKeysBase
     string BatchTable_Type { get; }
     string BatchTable_ConfirmResetFiltersAndSort { get; }
     string BatchTable_ConfirmResetColumns { get; }
-    string BatchTable_OpenExplorer { get; }
+    string BatchTable_OpenFileManager { get; }
     string BatchTable_ResetColumns { get; }
     string BatchTable_ConversionStatus { get; }
     string BatchTable_OutputPath { get; }
@@ -454,6 +483,10 @@ public interface ILocalizationKeys : ILocalizationKeysBase
     string BatchIntegrity_Start { get; }
     string BatchIntegrity_MoveValid { get; }
     string BatchIntegrity_MoveSelected { get; }
+    string BatchIntegrity_DeleteSelected { get; }
+    string BatchIntegrity_DeleteButton { get; }
+    string BatchIntegrity_DeleteConfirm { get; }
+    string BatchIntegrity_DeleteResult { get; }
     string BatchIntegrity_OpenSelected { get; }
     string BatchIntegrity_SelectMoveDestination { get; }
     string BatchIntegrity_Moving { get; }

@@ -29,6 +29,42 @@ public sealed class OldVersionCleanupTest : IDisposable
     }));
 
     [Fact]
+    public void PluginMigrationAndUpdatesKeepAFixedPathAndThreeRollbackArchives()
+    {
+        var storage = new PluginVersionStorage(_root, Path.Combine(_root, "active.json"));
+        var date = new DateTimeOffset(2026, 11, 23, 0, 0, 0, TimeSpan.Zero);
+        string InstallFixture(int version)
+        {
+            var executable = Version();
+            File.WriteAllText(executable, version.ToString());
+            storage.EnsureMetadata(executable, new("fixture/plugin", $"1.2.{version}", ReleasedAt: date));
+            return executable;
+        }
+        var legacy = InstallFixture(0);
+        storage.Write(legacy, null);
+        var pending = InstallFixture(10);
+        Directory.SetLastWriteTimeUtc(Path.GetDirectoryName(pending)!, DateTime.UtcNow.AddMinutes(1));
+        Assert.True(storage.CanMigrateLegacyInstallation());
+        storage.MigrateLegacyInstallation();
+        var active = Path.Combine(_root, "active", "plugin.exe");
+        Assert.False(File.Exists(legacy));
+        Assert.True(File.Exists(pending));
+        Assert.Equal(active, storage.Read()!.Current);
+        Assert.False(File.Exists(Path.Combine(_root, "active.json")));
+        for (var version = 1; version <= 5; version++)
+        {
+            var executable = InstallFixture(version);
+            Assert.Equal(active, storage.Publish(executable, PluginVersionStorage.Metadata(Path.GetDirectoryName(executable)!)!));
+        }
+        Assert.True(File.Exists(active));
+        Assert.Equal(3, storage.ArchivedBackups().Length);
+        Assert.EndsWith("-v1.2.4-2026-11-23.zip", storage.ArchivedBackups()[0]);
+        Assert.Equal(active, storage.RestoreArchivedBackup());
+        Assert.Equal("4", File.ReadAllText(active));
+        Assert.Equal(3, storage.ArchivedBackups().Length);
+    }
+
+    [Fact]
     public void OnlyOldManagedVersionsAreOfferedAndCustomPathsAndKeysAreProtected()
     {
         var current = Version();

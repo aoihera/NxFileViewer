@@ -14,7 +14,8 @@ using Emignatik.NxFileViewer.Services.Updates;
 
 namespace NxFileViewer.Avalonia.Updates;
 
-internal sealed record AvaloniaRelease(string Version, string AssetName, string DownloadUrl, string? Digest, bool RequiresManifest, bool HasReleaseManifest = false);
+internal sealed record AvaloniaRelease(string Version, string AssetName, string DownloadUrl, string? Digest, bool RequiresManifest,
+    bool HasReleaseManifest = false, DateTimeOffset? ReleasedAt = null, bool IsNxForge = false);
 internal sealed record UpdateFile(string Name, string Sha256);
 internal sealed record UpdateJob(int ParentId, long ParentStarted, string Executable, string PreviousExecutable, UpdateFile[] Files, string? PreviousSha256 = null, UpdateFile[]? Remove = null, UpdateFile[]? ExpectedInstalled = null, string? MacBundle = null);
 internal sealed record UpdateBackup(string Executable, string InstalledExecutable, UpdateFile[] Files, UpdateFile[] InstalledFiles);
@@ -23,28 +24,45 @@ internal sealed record AvaloniaPackage(int SchemaVersion, string Framework, stri
 internal static partial class AvaloniaAppUpdater
 {
     internal static ViewerVersion? ParseVersion(string value) => ViewerVersion.TryParse(Regex.Replace(value, @"-beta(?=\d+(?:\+|$))", "-beta."), out var parsed) ? parsed : null;
-    internal static bool IsNewer(string installed, string latest) => ParseVersion(installed) is { } before && ParseVersion(latest) is { } after && after.CompareTo(before) > 0;
+    private const string NxForgeTagPrefix = "nxforge-";
+    internal static bool IsNxForgeTag(string tag) => tag.StartsWith(NxForgeTagPrefix, StringComparison.Ordinal);
+    internal static string VersionFromTag(string tag) => IsNxForgeTag(tag) ? tag[NxForgeTagPrefix.Length..] : tag;
+
+    internal static bool MeetsInstalledVersion(string installed, string latest, bool installedIsNxForge, bool latestIsNxForge, bool allowSame = false)
+    {
+        if (ParseVersion(installed) is not { } before || ParseVersion(latest) is not { } after) return false;
+        if (latestIsNxForge != installedIsNxForge) return latestIsNxForge;
+        var comparison = after.CompareTo(before);
+        return comparison > 0 || (allowSame && comparison == 0);
+    }
+
+    internal static bool IsNewer(string installed, string latest) => MeetsInstalledVersion(installed,
+        VersionFromTag(latest), ViewerBrand.IsNxForgeRelease, IsNxForgeTag(latest));
 
     private const long MaximumBytes = 512L * 1024 * 1024;
     internal const string ManifestName = "nxfileviewer-viewer.json";
     private const string LegacyManifestName = "nxfileviewer-avalonia.json";
+    private static readonly string[] PackageMetadataNames = [ManifestName, LegacyManifestName, ViewerPackageLayout.ManifestName];
     private const string ReleaseManifestName = "nxfileviewer-update.json";
 
     internal static AvaloniaRelease? SelectX64SwitchRelease(IEnumerable<JsonElement> eligibleReleases, string repository, string installed, bool selfContained)
     {
-        if (ParseVersion(installed) is not { } current) return null;
         return eligibleReleases
             .Select(release => SelectRelease(release, repository, "win-x64", selfContained))
             .OfType<AvaloniaRelease>()
-            .Where(release => ParseVersion(release.Version) is { } version && version.CompareTo(current) >= 0)
-            .OrderByDescending(release => ParseVersion(release.Version))
+            .Where(release => MeetsInstalledVersion(installed, release.Version, ViewerBrand.IsNxForgeRelease, release.IsNxForge, allowSame: true))
+            .OrderByDescending(release => release.IsNxForge)
+            .ThenByDescending(release => ParseVersion(release.Version))
             .FirstOrDefault();
     }
 
     internal static AvaloniaRelease? SelectRelease(JsonElement release, string repository, string rid, bool selfContained, bool appImage = false, bool macBundle = false)
     {
         var tag = release.GetProperty("tag_name").GetString()!;
-        if (!ViewerVersion.TryParse(tag, out _)) return null;
+        var isNxForge = IsNxForgeTag(tag);
+        var versionTag = VersionFromTag(tag);
+        if (!ViewerVersion.TryParse(versionTag, out _)) return null;
+        var releasedAt = VersionArchiveNames.ReleaseDate(release);
         var suffix = rid.StartsWith("win-", StringComparison.Ordinal) ? rid[4..] : rid;
         var runtime = selfContained ? "_self-contained" : "";
         var assets = release.GetProperty("assets").EnumerateArray().ToArray();
@@ -53,7 +71,7 @@ internal static partial class AvaloniaAppUpdater
         if (appImage || macBundle)
         {
             if (!rid.StartsWith(appImage ? "linux-" : "osx-", StringComparison.Ordinal)) return null;
-            var version = tag.TrimStart('v', 'V');
+            var version = versionTag.TrimStart('v', 'V');
             var nativeName = $"v{version}_{rid}-{variant}";
             var extensions = appImage ? new[] { ".AppImage.zip", ".AppImage" } : new[] { ".dmg", ".app.zip" };
             foreach (var extension in extensions)
@@ -63,22 +81,22 @@ internal static partial class AvaloniaAppUpdater
                 if (asset.ValueKind == JsonValueKind.Undefined) continue;
                 var url = $"https://github.com/{repository}/releases/download/{Uri.EscapeDataString(tag)}/{Uri.EscapeDataString(name)}";
                 var digest = asset.TryGetProperty("digest", out var value) ? value.GetString() : null;
-                return new(tag, name, url, digest, false);
+                return new(versionTag, name, url, digest, false, ReleasedAt: releasedAt, IsNxForge: isNxForge);
             }
             return null;
         }
-        var platformName = $"v{tag.TrimStart('v', 'V')}_{rid}-{variant}.zip";
+        var platformName = $"v{versionTag.TrimStart('v', 'V')}_{rid}-{variant}.zip";
         foreach (var currentName in new[] { "NxFileViewerFork_" + platformName, platformName })
         {
             var currentAsset = assets.FirstOrDefault(a => a.GetProperty("name").GetString() == currentName);
             if (currentAsset.ValueKind == JsonValueKind.Undefined) continue;
             var url = $"https://github.com/{repository}/releases/download/{Uri.EscapeDataString(tag)}/{Uri.EscapeDataString(currentName)}";
             var digest = currentAsset.TryGetProperty("digest", out var value) ? value.GetString() : null;
-            return new(tag, currentName, url, digest, true, hasReleaseManifest);
+            return new(versionTag, currentName, url, digest, true, hasReleaseManifest, releasedAt, isNxForge);
         }
         foreach (var prefix in new[] { "NxFileViewerFork_Avalonia", "NxFileViewerFork" })
         {
-            var name = $"{prefix}_v{tag.TrimStart('v', 'V')}{runtime}_{suffix}.zip";
+            var name = $"{prefix}_v{versionTag.TrimStart('v', 'V')}{runtime}_{suffix}.zip";
             var generic = prefix == "NxFileViewerFork";
             // Generic Windows release names may still belong to WPF. Require an explicit marker.
             if (generic && !assets.Any(a => a.GetProperty("name").GetString() is { } assetName &&
@@ -87,15 +105,15 @@ internal static partial class AvaloniaAppUpdater
             if (asset.ValueKind == JsonValueKind.Undefined) continue;
             var url = $"https://github.com/{repository}/releases/download/{Uri.EscapeDataString(tag)}/{Uri.EscapeDataString(name)}";
             var digest = asset.TryGetProperty("digest", out var value) ? value.GetString() : null;
-            return new(tag, name, url, digest, generic, hasReleaseManifest);
+            return new(versionTag, name, url, digest, generic, hasReleaseManifest, releasedAt, isNxForge);
         }
         return null;
     }
 
-    internal static async Task<string> DownloadAsync(HttpClient client, AvaloniaRelease release, string install, string rid, bool selfContained, CancellationToken cancellation, string? appImageName = null, bool macBundle = false)
+    internal static async Task<string> DownloadAsync(HttpClient client, AvaloniaRelease release, string install, string rid, bool selfContained, CancellationToken cancellation, string? appImageName = null, bool macBundle = false, string? dataRoot = null)
     {
         CheckDirectory(install);
-        var updates = Path.Combine(install, "Updates");
+        var updates = UpdateDirectory(install, dataRoot);
         Directory.CreateDirectory(updates); CheckDirectory(updates);
         var stage = NewStagePath(updates);
         Directory.CreateDirectory(stage);
@@ -104,6 +122,7 @@ internal static partial class AvaloniaAppUpdater
         var zipPath = Path.Combine(stage, appImageName != null && !appImageZip ? "package.AppImage" : diskImage ? "package.dmg" : "package.zip");
         try
         {
+            PluginVersionStorage.AtomicWrite(Path.Combine(stage, "incoming-release.json"), new ArchivedRelease(release.Version, release.ReleasedAt));
             var expected = release.Digest;
             if (string.IsNullOrWhiteSpace(expected) && release.HasReleaseManifest)
             {
@@ -333,7 +352,9 @@ internal static partial class AvaloniaAppUpdater
         var package = File.Exists(manifestPath) ? JsonSerializer.Deserialize<AvaloniaPackage>(File.ReadAllText(manifestPath)) : null;
         var executable = rollbackExecutable ?? package?.Executable ?? Path.GetFileName(currentExecutable);
         var process = Process.GetCurrentProcess();
-        var files = Directory.GetFiles(payload).Select(p => new UpdateFile(Path.GetFileName(p), Hash(p))).ToArray();
+        var files = Directory.GetFiles(payload)
+            .Where(p => rollbackExecutable != null || !PackageMetadataNames.Contains(Path.GetFileName(p), StringComparer.OrdinalIgnoreCase))
+            .Select(p => new UpdateFile(Path.GetFileName(p), Hash(p))).ToArray();
         var job = new UpdateJob(process.Id, process.StartTime.ToUniversalTime().Ticks, executable, Path.GetFileName(currentExecutable), files, Hash(currentExecutable), remove, expectedInstalled);
         var worker = Path.Combine(stage, "worker"); Directory.CreateDirectory(worker);
         var workerExe = Path.Combine(worker, Path.GetFileName(workerExecutable ?? currentExecutable));
@@ -343,20 +364,40 @@ internal static partial class AvaloniaAppUpdater
         return path;
     }
 
-    internal static void StartWorker(string jobPath)
+    internal static void StartWorker(string jobPath, string install, string dataRoot)
     {
         var stage = Path.GetDirectoryName(jobPath)!;
-        var worker = Directory.GetFiles(Path.Combine(stage, "worker")).Single();
-        var start = new ProcessStartInfo(worker) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = stage };
-        start.Environment.Remove("APPIMAGE"); start.Environment.Remove("APPDIR");
-        start.ArgumentList.Add("--apply-avalonia-update"); start.ArgumentList.Add(jobPath);
-        using var process = Process.Start(start) ?? throw new IOException("Could not start the update worker.");
+        var source = Path.Combine(stage, "worker");
+        var name = Path.GetFileName(Directory.GetFiles(source).Single());
+        var cache = WorkerDirectory(stage, dataRoot);
+        var cacheRoot = Path.GetDirectoryName(cache)!;
+        Directory.CreateDirectory(cacheRoot);
+        CheckDirectory(cacheRoot);
+        CheckDirectory(source);
+        Directory.Move(source, cache);
+        try
+        {
+            var start = new ProcessStartInfo(Path.Combine(cache, name)) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = cache };
+            start.Environment[ViewerDataDirectory.UpdateRestartLocationVariable] = dataRoot;
+            start.Environment.Remove("APPIMAGE"); start.Environment.Remove("APPDIR");
+            start.ArgumentList.Add("--apply-avalonia-update"); start.ArgumentList.Add(jobPath);
+            start.ArgumentList.Add(Path.GetFullPath(install)); start.ArgumentList.Add(Path.GetFullPath(dataRoot));
+            using var process = Process.Start(start) ?? throw new IOException("Could not start the update worker.");
+        }
+        catch
+        {
+            Directory.Move(cache, source);
+            throw;
+        }
     }
+
+    private static string WorkerDirectory(string stage, string dataRoot) =>
+        Path.Combine(Path.GetFullPath(dataRoot), "Temp", "UpdateWorkers", Path.GetFileName(stage));
 
     [System.Runtime.InteropServices.DllImport("kernel32.dll")]
     private static extern uint SetErrorMode(uint mode);
 
-    internal static int RunWorker(string jobPath)
+    internal static int RunWorker(string jobPath, string? installDirectory = null, string? dataRoot = null)
     {
         // A background updater must not wait for native loader/WER error dialogs.
         if (OperatingSystem.IsWindows()) SetErrorMode(0x8003);
@@ -364,17 +405,31 @@ internal static partial class AvaloniaAppUpdater
         string? stage = null;
         string? install = null;
         UpdateJob? job = null;
+        ReadySignal? signal = null;
+        var trustedStage = false;
         try
         {
             stage = Path.GetDirectoryName(Path.GetFullPath(jobPath))!;
             if (!IsStageName(stage) ||
-                !Path.GetFullPath(AppContext.BaseDirectory).TrimEnd(Path.DirectorySeparatorChar).Equals(Path.Combine(stage,"worker"), OperatingSystem.IsWindows()?StringComparison.OrdinalIgnoreCase:StringComparison.Ordinal))
+                (!SameUpdatePath(AppContext.BaseDirectory, Path.Combine(stage, "worker")) &&
+                 (dataRoot == null || !SameUpdatePath(AppContext.BaseDirectory, WorkerDirectory(stage, dataRoot)))))
                 throw new InvalidDataException("Invalid update job location.");
-            install = Path.GetDirectoryName(Path.GetDirectoryName(stage))!;
-            if (Path.GetFileName(Path.GetDirectoryName(stage)) != "Updates") throw new InvalidDataException("Invalid update stage.");
-            CheckDirectory(install); CheckDirectory(Path.GetDirectoryName(stage)!); CheckDirectory(stage);
+            var updates = Path.GetDirectoryName(stage)!;
+            install = Path.GetFullPath(installDirectory ?? Path.GetDirectoryName(updates)!);
+            if (!SameUpdatePath(updates, UpdateDirectory(install, dataRoot)) || Path.GetFileName(jobPath) != "job.json")
+                throw new InvalidDataException("Invalid update stage.");
+            CheckDirectory(install); CheckDirectory(updates); CheckDirectory(stage); CheckFile(jobPath);
+            trustedStage = true;
             job = JsonSerializer.Deserialize<UpdateJob>(File.ReadAllText(jobPath)) ?? throw new InvalidDataException("Missing update job.");
-            using var updateLock = OpenUpdateLock(Path.GetDirectoryName(stage)!);
+            var previousExecutable = job.MacBundle != null ? GetMacBundleExecutable(install, job) :
+                UpdateExecutables.Contains(job.PreviousExecutable) || IsAppImageName(job.PreviousExecutable)
+                    ? Path.Combine(install, job.PreviousExecutable) : null;
+            if (previousExecutable == null || !File.Exists(previousExecutable))
+                throw new InvalidDataException("Invalid update installation target.");
+            CheckFile(previousExecutable);
+            if (job.PreviousSha256 != null && Hash(previousExecutable) != job.PreviousSha256)
+                throw new InvalidDataException("The installed application changed since the update was prepared.");
+            using var updateLock = OpenUpdateLock(updates);
             try
             {
                 using var parent = Process.GetProcessById(job.ParentId);
@@ -382,34 +437,63 @@ internal static partial class AvaloniaAppUpdater
             }
             catch (ArgumentException) { }
             catch (InvalidOperationException) { }
+            RecordPreviousProgramRelease(stage, previousExecutable);
             var ready = Path.Combine(stage,"ready");
             if (File.Exists(ready)) File.Delete(ready);
+            signal = new ReadySignal(stage, install);
             void Launch(ProcessStartInfo start)
             {
-                start.ArgumentList.Add("--avalonia-update-ready"); start.ArgumentList.Add(ready);
+                start.ArgumentList.Add("--avalonia-update-ready"); start.ArgumentList.Add(signal.LaunchPath);
+                start.Environment[UpdateReadyFileVariable] = ready;
                 using var app = Process.Start(start) ?? throw new IOException("Restart failed.");
-                File.WriteAllText(Path.Combine(stage,"started-process.json"),JsonSerializer.Serialize(new { app.Id, Started=app.StartTime.ToUniversalTime().Ticks }));
-                for(var i=0;i<1200;i++)
+                try
                 {
-                    if(File.Exists(ready)) return;
-                    if(app.HasExited) throw new IOException("The updated app exited before opening its window.");
-                    Thread.Sleep(100);
+                    try
+                    {
+                        File.WriteAllText(Path.Combine(stage, "started-process.json"),
+                            JsonSerializer.Serialize(new { app.Id, Started = app.StartTime.ToUniversalTime().Ticks }));
+                    }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or System.ComponentModel.Win32Exception)
+                    {
+                        Trace.TraceWarning("Could not save update process details: {0}", error.Message);
+                    }
+                    for (var i = 0; i < 1200; i++)
+                    {
+                        if (File.Exists(ready)) return;
+                        if (File.Exists(signal.LaunchPath))
+                        {
+                            File.WriteAllText(ready, "ready");
+                            return;
+                        }
+                        if (app.HasExited) throw new IOException("The updated app exited before opening its window.");
+                        Thread.Sleep(100);
+                    }
+                    throw new IOException("The updated app did not open its window.");
                 }
-                app.Kill(true);app.WaitForExit();
-                throw new IOException("The updated app did not open its window. The previous version was restored.");
+                catch
+                {
+                    if (!app.HasExited)
+                    {
+                        app.Kill(entireProcessTree: true);
+                        app.WaitForExit();
+                    }
+                    throw;
+                }
             }
             if (job.MacBundle != null)
             {
                 if (!OperatingSystem.IsMacOS()) throw new InvalidDataException("App bundle updates require macOS.");
                 var rid = "osx-" + System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant();
-                ApplyMacBundle(stage, install, job, rid, Launch);
+                ApplyMacBundle(stage, install, job, rid, Launch, dataRoot);
             }
             else Apply(stage, install, job, Launch);
-            return 0;
+            OldVersionCleanup.TryTrimBackups(() => ArchiveProgramBackup(stage, install));
+            OldVersionCleanup.TryTrimBackups(() => CommitIncomingProgramRelease(stage));
+            OldVersionCleanup.TryTrimBackups(() => CleanArchivedStage(stage));
         }
         catch (Exception error)
         {
-            if (stage is not null)
+            if (trustedStage && stage is not null)
             {
                 File.WriteAllText(Path.Combine(stage, "update-error.txt"), error.ToString());
                 // Restart only an intact previous executable after rollback.
@@ -430,18 +514,23 @@ internal static partial class AvaloniaAppUpdater
             }
             return 1;
         }
+        finally { signal?.Dispose(); }
+        OldVersionCleanup.TryTrimBackups(() => TrimCompletedStages(install!, dataRoot, stage));
+        return 0;
     }
 
     internal static void Apply(string stage, string install, UpdateJob job, Action<ProcessStartInfo> launch)
     {
         var appImage = IsAppImageName(job.Executable) && job.PreviousExecutable == job.Executable;
+        var allowed = UpdateNames(job.Executable);
         if ((!appImage && (!UpdateExecutables.Contains(job.Executable) || !UpdateExecutables.Contains(job.PreviousExecutable))) ||
-            (appImage && (job.Files.Length != 1 || job.Remove is { Length: > 0 })) || job.Files.Length is < 1 or > 5 ||
+            (appImage && (job.Files.Length != 1 || job.Remove is { Length: > 0 })) || job.Files.Length < 1 || job.Files.Length > allowed.Length ||
             !job.Files.Any(f => f.Name == job.Executable) || job.Files.Select(f=>f.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=job.Files.Length)
             throw new InvalidDataException("Invalid update file list.");
         var rollback = job.Remove != null;
+        var files = rollback ? job.Files : job.Files
+            .Where(file => !PackageMetadataNames.Contains(file.Name, StringComparer.OrdinalIgnoreCase)).ToArray();
         var removals = job.Remove ?? [];
-        var allowed = UpdateNames(job.Executable);
         CheckDirectory(install); CheckDirectory(stage); CheckDirectory(Path.Combine(stage,"payload"));
         if (rollback && (job.ExpectedInstalled == null || !ValidFiles(job.ExpectedInstalled, job.PreviousExecutable, install)))
             throw new InvalidDataException("Installed files changed since the rollback was prepared.");
@@ -455,7 +544,7 @@ internal static partial class AvaloniaAppUpdater
         if (job.Executable != job.PreviousExecutable && File.Exists(Path.Combine(install, job.Executable)) &&
             (!rollback || Hash(Path.Combine(install, job.Executable)) != job.Files.Single(file => file.Name == job.Executable).Sha256))
             throw new IOException("The new executable name is already occupied by another installation.");
-        if (removals.Length > 5 || removals.Select(file => file.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() != removals.Length)
+        if (removals.Length > UpdateNames(job.PreviousExecutable).Length || removals.Select(file => file.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() != removals.Length)
             throw new InvalidDataException("Invalid rollback removal list.");
         foreach (var file in removals)
         {
@@ -465,6 +554,8 @@ internal static partial class AvaloniaAppUpdater
             CheckFile(target);
             if (Hash(target) != file.Sha256) throw new InvalidDataException("Installed file changed since update.");
         }
+        var obsoleteMetadata = !rollback && !appImage ? PackageMetadataNames.Where(name => File.Exists(Path.Combine(install, name))).ToArray() : [];
+        foreach (var name in obsoleteMetadata) CheckFile(Path.Combine(install, name));
         if (appImage)
         {
             var image = Path.Combine(install, job.Executable);
@@ -484,35 +575,35 @@ internal static partial class AvaloniaAppUpdater
                 CheckFile(previous);
                 File.Copy(previous, Path.Combine(backup, job.PreviousExecutable));
             }
-            foreach (var file in job.Files)
+            foreach (var file in files)
             {
                 var target = Path.Combine(install,file.Name); var existed = File.Exists(target);
                 if(existed) File.Copy(target,Path.Combine(backup,file.Name));
-                changed.Add((file.Name,existed));
-                if (appImage) ReplaceAppImage(Path.Combine(stage, "payload", file.Name), target);
-                else File.Copy(Path.Combine(stage,"payload",file.Name),target,true);
-                if(file.Name==job.Executable||file.Name.EndsWith(".sh",StringComparison.Ordinal))MakeExecutable(target);
+                ReplaceProgramFile(Path.Combine(stage, "payload", file.Name), target,
+                    file.Name == job.Executable || file.Name.EndsWith(".sh", StringComparison.Ordinal));
+                changed.Add((file.Name, existed));
             }
-            foreach (var file in removals)
+            foreach (var name in removals.Select(file => file.Name).Concat(obsoleteMetadata))
             {
-                var target = Path.Combine(install, file.Name);
-                File.Copy(target, Path.Combine(backup, file.Name));
-                changed.Add((file.Name, true));
+                var target = Path.Combine(install, name);
+                File.Copy(target, Path.Combine(backup, name));
+                changed.Add((name, true));
                 File.Delete(target);
             }
             var receipt = Path.Combine(stage, BackupManifest);
             var saved = Directory.GetFiles(backup).Select(path => new UpdateFile(Path.GetFileName(path), Hash(path))).ToArray();
-            File.WriteAllText(receipt, JsonSerializer.Serialize(new UpdateBackup(job.PreviousExecutable, job.Executable, saved, job.Files)));
+            File.WriteAllText(receipt, JsonSerializer.Serialize(new UpdateBackup(job.PreviousExecutable, job.Executable, saved, files)));
             launch(new ProcessStartInfo(Path.Combine(install,job.Executable)){UseShellExecute=false,WorkingDirectory=install});
             File.Move(receipt, Path.Combine(stage, CompletedBackup));
         }
         catch
         {
-            foreach(var file in changed.AsEnumerable().Reverse())
+            foreach (var file in changed.AsEnumerable().Reverse())
             {
                 var target=Path.Combine(install,file.Name);
-                if (appImage && file.Existed) ReplaceAppImage(Path.Combine(backup, file.Name), target);
-                else if(file.Existed) File.Copy(Path.Combine(backup,file.Name),target,true); else File.Delete(target);
+                if (file.Existed) ReplaceProgramFile(Path.Combine(backup, file.Name), target,
+                    file.Name == job.PreviousExecutable || file.Name.EndsWith(".sh", StringComparison.Ordinal));
+                else File.Delete(target);
             }
             throw;
         }

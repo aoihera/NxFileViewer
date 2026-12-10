@@ -8,10 +8,7 @@ if [[ "$(id -u)" == 0 ]]; then
         echo "PUID and PGID must be numeric." >&2
         exit 1
     fi
-    # Integrity checks extract temporary data next to the published application.
-    # This directory must be writable by the configured NAS user as well.
-    mkdir -p /opt/nxfileviewer/Temp
-    chown -R "$PUID:$PGID" /opt/nxfileviewer/NxFileViewerFork-Daten /opt/nxfileviewer/Temp /home/app
+    chown -R "$PUID:$PGID" /opt/nxfileviewer/NxFileViewerFork-Daten /home/app
     exec setpriv --reuid="$PUID" --regid="$PGID" --clear-groups "$0" "$@"
 fi
 
@@ -34,22 +31,37 @@ configure_file_chooser_bookmarks() {
 configure_file_chooser_bookmarks
 
 children=()
+session_bus_dir=
 cleanup() {
     if (("${#children[@]}" > 0)); then
         kill "${children[@]}" 2>/dev/null || true
         wait "${children[@]}" 2>/dev/null || true
+        children=()
+    fi
+    if [[ -n "$session_bus_dir" ]]; then
+        rmdir "$session_bus_dir" 2>/dev/null || true
+        unset DBUS_SESSION_BUS_ADDRESS
+        session_bus_dir=
     fi
 }
 trap cleanup EXIT
 trap 'exit 0' TERM INT
 
+if [[ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]]; then
+    session_bus_dir="$(mktemp -d)"
+    export DBUS_SESSION_BUS_ADDRESS="unix:path=$session_bus_dir/bus"
+    dbus-daemon --session --nofork --address="$DBUS_SESSION_BUS_ADDRESS" &
+    children+=("$!")
+fi
+
 Xvfb "$DISPLAY" -screen 0 "${NXFV_SCREEN_SIZE:-1600x900x24}" -nolisten tcp &
-children+=("$!")
+xvfb_pid=$!
+children+=("$xvfb_pid")
 for ((attempt = 0; attempt < 100; attempt++)); do
     if xdpyinfo >/dev/null 2>&1; then
         break
     fi
-    kill -0 "${children[0]}"
+    kill -0 "$xvfb_pid"
     sleep 0.1
 done
 if ! xdpyinfo >/dev/null 2>&1; then

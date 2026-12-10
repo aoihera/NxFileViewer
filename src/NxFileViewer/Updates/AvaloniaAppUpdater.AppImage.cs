@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Threading;
 
 namespace NxFileViewer.Avalonia.Updates;
 
@@ -30,23 +31,34 @@ internal static partial class AvaloniaAppUpdater
             throw new InvalidDataException("The update is not a Type 2 AppImage.");
     }
 
-    private static void ReplaceAppImage(string source, string destination)
+    private static void ReplaceProgramFile(string source, string destination, bool executable)
     {
         var staged = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
             File.Copy(source, staged);
-            MakeExecutable(staged);
-            File.Move(staged, destination, overwrite: true);
+            if (executable) MakeExecutable(staged);
+            for (var attempt = 0; ; attempt++)
+            {
+                try { File.Move(staged, destination, overwrite: true); return; }
+                catch (Exception error) when (OperatingSystem.IsWindows() && attempt < 4 &&
+                    (error is UnauthorizedAccessException || error is IOException && (error.HResult & 0xFFFF) is 5 or 32 or 33))
+                {
+                    Thread.Sleep(150 * (attempt + 1));
+                }
+            }
         }
         finally { File.Delete(staged); }
     }
 
-    internal static bool IsNativePackageReadyPath(string fullPath, string package)
+    internal static bool IsNativePackageReadyPath(string fullPath, string package) =>
+        IsReadyPath(fullPath, Path.GetDirectoryName(package)!, null);
+
+    internal static bool IsReadyPath(string fullPath, string install, string? dataRoot)
     {
         var stage = Path.GetDirectoryName(fullPath);
-        var updates = Path.Combine(Path.GetDirectoryName(package)!, "Updates");
-        if (stage == null || !IsStageName(stage) || Path.GetDirectoryName(stage) != updates ||
+        if (stage == null || !IsStageName(stage) || Path.GetDirectoryName(stage) is not { } updates ||
+            (!SameUpdatePath(updates, UpdateDirectory(install, dataRoot)) && !SameUpdatePath(updates, UpdateDirectory(install, null))) ||
             Path.GetFileName(fullPath) != "ready") return false;
         CheckDirectory(stage);
         if (File.Exists(fullPath)) CheckFile(fullPath);

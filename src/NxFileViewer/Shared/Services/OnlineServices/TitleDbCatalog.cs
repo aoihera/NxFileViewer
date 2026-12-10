@@ -28,12 +28,13 @@ internal sealed partial class TitleDbCatalog(string cacheDirectory, Action<strin
 
             Dictionary<string, OnlineTitleInfo>? titles = cached.Titles;
             DateTime refreshed = DateTime.MinValue;
-            if (titles == null && File.Exists(path))
+            var localPath = TitleDbSources.LocalCatalogPath(cacheDirectory, source, region);
+            if (titles == null && File.Exists(localPath))
             {
                 try
                 {
-                    titles = Parse(await File.ReadAllTextAsync(path));
-                    refreshed = File.GetLastWriteTimeUtc(path);
+                    titles = Parse(await File.ReadAllTextAsync(localPath));
+                    refreshed = File.GetLastWriteTimeUtc(localPath);
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
                 {
@@ -83,6 +84,7 @@ internal sealed partial class TitleDbCatalog(string cacheDirectory, Action<strin
         await _gate.WaitAsync(token);
         try
         {
+            TitleDbSources.LocalCatalogPath(cacheDirectory, source, region);
             var json = await client.GetStringAsync(source.RawUrl(region + ".json"), token);
             var titles = Parse(json);
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);

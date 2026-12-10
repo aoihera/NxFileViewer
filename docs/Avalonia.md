@@ -34,6 +34,8 @@ dotnet build src/NxFileViewer/NxFileViewer.csproj -c Release
 dotnet build src/NxFileViewer.LogViewer/NxFileViewer.LogViewer.csproj -c Release
 ```
 
+The Viewer's Info page and session log show the package type and build identity. The source ID comes from the actual application inputs, including local edits. Committing the same inputs leaves that ID unchanged. The Git commit can change, and the checkout is marked dirty when a local status check detects uncommitted changes. A source snapshot without Git metadata still has a source ID. The web admin displays the same build identity when it receives a system report.
+
 Use `./Publish.ps1 -Profile 'Test Win'` for Windows x64 test executables, without
 .NET or ZIPs, copied to the test folder configured for the selected framework.
 The predefined **Avalonia** profile is the entry point for all Avalonia packages:

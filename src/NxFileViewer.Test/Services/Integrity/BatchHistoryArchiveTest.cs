@@ -13,6 +13,46 @@ namespace Emignatik.NxFileViewer.Test.Services.Integrity;
 [Collection("Avalonia desktop")]
 public sealed class BatchHistoryArchiveTest
 {
+    [Fact]
+    public Task ConvertsBothLegacyJsonFilesAndKeepsUnreadableHistory() =>
+        AvaloniaWorkspace.RunAsync(() =>
+        {
+            var history = Directory.CreateDirectory(Path.Combine(ViewerDataDirectory.Root, "History")).FullName;
+            var json = Path.Combine(history, "batch-history.json");
+            var avalonia = Path.Combine(history, "batch-history.avalonia.json");
+            var file = Path.Combine(ViewerDataDirectory.Root, "sample.nsp");
+            var id = Guid.NewGuid();
+            var scan = new
+            {
+                Id = id, Time = DateTime.UtcNow, Source = "legacy",
+                Paths = new[] { new { Path = file, DisplayPath = file } }
+            };
+            File.WriteAllText(json, JsonSerializer.Serialize(new[] { scan }));
+            File.WriteAllText(avalonia, JsonSerializer.Serialize(new[] { new { scan.Time, Source = "old Avalonia", scan.Paths } }));
+
+            var window = new MainWindow();
+            try
+            {
+                Assert.False(File.Exists(json));
+                Assert.False(File.Exists(avalonia));
+                Assert.True(File.Exists(Path.Combine(history, $"scan-{id:N}.zip")));
+                Assert.Equal(2, Directory.GetFiles(history, "scan-*.zip").Length);
+                Assert.Equal(2, window.FindControl<ComboBox>("BatchHistoryChoice")!.Items.Count);
+            }
+            finally { window.Close(); }
+
+            File.WriteAllText(json, JsonSerializer.Serialize(new[] { scan }));
+            File.WriteAllText(avalonia, "unreadable");
+            var reopened = new MainWindow();
+            try
+            {
+                Assert.False(File.Exists(json));
+                Assert.True(File.Exists(avalonia));
+                Assert.Equal(2, Directory.GetFiles(history, "scan-*.zip").Length);
+            }
+            finally { reopened.Close(); }
+        }, TestContext.Current.CancellationToken);
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

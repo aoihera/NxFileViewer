@@ -9,7 +9,7 @@ internal sealed partial class TitleDbCatalog
     public static IReadOnlyDictionary<string, OnlineTitleInfo> ReadLocal(string region, string? repository = null, string? applicationDirectory = null)
     {
         if (!Regex.IsMatch(region, "^[A-Z]{2}\\.[a-z]{2}$")) return new Dictionary<string, OnlineTitleInfo>();
-        var path = TitleDbSources.CatalogPath(ApplicationDataPaths.TitleDb(applicationDirectory ?? AppContext.BaseDirectory), TitleDbSources.Resolve(repository), region);
+        var path = TitleDbSources.LocalCatalogPath(ApplicationDataPaths.TitleDb(applicationDirectory ?? AppContext.BaseDirectory), TitleDbSources.Resolve(repository), region);
         try { return File.Exists(path) ? Parse(File.ReadAllText(path)) : new Dictionary<string, OnlineTitleInfo>(); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         { return new Dictionary<string, OnlineTitleInfo>(); }

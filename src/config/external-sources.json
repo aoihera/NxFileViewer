@@ -63,6 +63,7 @@
   "ProjectRepository": "sandmaennchen5/fork_NxFileViewer",
   "DiscordUrl": "https://discord.gg/tjvhd3jw3d",
   "BuyMeACoffeeUrl": "https://buymeacoffee.com/sandmaennchen5",
+  "PayPalUrl": "https://paypal.me/sandmaennchen5",
   "TitlePageUrl": "https://tinfoil.media/Title/{TitleId}",
   "TitleInfoApiUrl": "https://tinfoil.media/api/title/{TitleId}",
   "NLibApiUrl": "https://api.nlib.cc/nx/{TitleId}?lang={Language}",

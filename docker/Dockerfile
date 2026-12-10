@@ -2,11 +2,15 @@ FROM mcr.microsoft.com/dotnet/sdk:10.0-noble AS build
 WORKDIR /source
 COPY . .
 WORKDIR /source/src
-RUN dotnet publish NxFileViewer/NxFileViewer.csproj -c Release -o /publish --self-contained false
+ARG NXFV_SOURCE_COMMIT
+ARG NXFV_SOURCE_STATE
+ARG NXFV_SOURCE_ID
+RUN dotnet publish NxFileViewer/NxFileViewer.csproj -c Release -o /publish \
+    --use-current-runtime --self-contained false -p:UseAppHost=false -p:DebugType=None -p:DebugSymbols=false
 
 FROM mcr.microsoft.com/dotnet/runtime:10.0-noble
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    fonts-dejavu-core libfontconfig1 libgl1 libice6 libsm6 libx11-6 libxext6 libxi6 \
+    dbus libglib2.0-bin thunar fonts-dejavu-core libfontconfig1 libgl1 libice6 libsm6 libx11-6 libxext6 libxi6 \
     libxrandr2 novnc openbox util-linux websockify x11-utils x11vnc xvfb \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /opt/nxfileviewer

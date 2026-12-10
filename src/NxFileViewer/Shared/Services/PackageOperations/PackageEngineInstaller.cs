@@ -86,7 +86,8 @@ public sealed class PackageEngineInstaller(HttpClient? httpClient = null, string
             await Download(url.AbsoluteUri, path, digest[7..], progress, token).ConfigureAwait(false);
             if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             PluginVersionStorage.AtomicWrite(Path.Combine(directory, "installation.json"),
-                new PluginInstallation(repository, release.GetProperty("tag_name").GetString(), Sha256: digest));
+                new PluginInstallation(repository, release.GetProperty("tag_name").GetString(), Sha256: digest,
+                    ReleasedAt: VersionArchiveNames.ReleaseDate(release)));
             return path;
         }
         catch
@@ -145,11 +146,12 @@ public sealed class PackageEngineInstaller(HttpClient? httpClient = null, string
                 File.Delete(downloaded);
                 File.SetUnixFileMode(executable, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             }
-            Run(executable, ["--version"], directory, token);
+            CheckNxPressVersion(executable, directory, token);
             await using var program = File.OpenRead(executable);
             var hash = Convert.ToHexString(await SHA256.HashDataAsync(program, token).ConfigureAwait(false));
             PluginVersionStorage.AtomicWrite(Path.Combine(directory, "installation.json"),
-                new PluginInstallation(repository, tag, SourceAssetName: name, SourceDigest: digest, ExecutableDigest: hash));
+                new PluginInstallation(repository, tag, SourceAssetName: name, SourceDigest: digest, ExecutableDigest: hash,
+                    ReleasedAt: VersionArchiveNames.ReleaseDate(release)));
             return executable;
         }
         catch
@@ -159,6 +161,30 @@ public sealed class PackageEngineInstaller(HttpClient? httpClient = null, string
             throw;
         }
         finally { progress.SetMode(false); }
+    }
+
+    private void CheckNxPressVersion(string executable, string directory, CancellationToken token)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Run(executable, ["--version"], directory, token);
+            return;
+        }
+
+        // A Windows process can keep its executable or working directory open.
+        // Run the compatibility check outside the directory that will be renamed.
+        var probe = Directory.CreateTempSubdirectory("nxfv-nxpress-check-");
+        try
+        {
+            var copy = Path.Combine(probe.FullName, Path.GetFileName(executable));
+            File.Copy(executable, copy);
+            Run(copy, ["--version"], probe.FullName, token);
+        }
+        finally
+        {
+            try { probe.Delete(recursive: true); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+        }
     }
 
     private static async Task ExtractNxPressAsync(string archive, string executable, CancellationToken token)
@@ -204,7 +230,8 @@ public sealed class PackageEngineInstaller(HttpClient? httpClient = null, string
         if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         Run(path, new[] { "--help" }, directory, token);
         PluginVersionStorage.AtomicWrite(Path.Combine(directory, "installation.json"),
-                new PluginInstallation(repository, release.GetProperty("tag_name").GetString(), Sha256: digest));
+                new PluginInstallation(repository, release.GetProperty("tag_name").GetString(), Sha256: digest,
+                    ReleasedAt: VersionArchiveNames.ReleaseDate(release)));
         return path;
     }
 
@@ -215,6 +242,10 @@ public sealed class PackageEngineInstaller(HttpClient? httpClient = null, string
             "https://api.github.com/repos/" + repository + "/commits/master", false, token).ConfigureAwait(false);
         using var json = JsonDocument.Parse(metadata.Body);
         var commit = json.RootElement.GetProperty("sha").GetString()!;
+        DateTimeOffset? committedAt = json.RootElement.TryGetProperty("commit", out var details) && details.ValueKind == JsonValueKind.Object &&
+            details.TryGetProperty("committer", out var committer) && committer.ValueKind == JsonValueKind.Object &&
+            committer.TryGetProperty("date", out var date) && date.ValueKind == JsonValueKind.String &&
+            date.TryGetDateTimeOffset(out var timestamp) ? timestamp : null;
         if (commit.Length != 40 || commit.Any(c => !Uri.IsHexDigit(c))) throw new InvalidDataException("Invalid Kronos commit.");
         var source = Path.Combine(directory, "source.zip");
         await Download("https://codeload.github.com/" + repository + "/zip/" + commit, source, null, progress, token).ConfigureAwait(false);
@@ -253,7 +284,7 @@ public sealed class PackageEngineInstaller(HttpClient? httpClient = null, string
             "google-auth-httplib2", "google-auth-oauthlib", "windows-curses", "oauth2client", "comtypes", "google-api-python-client" }, directory, token);
         Run(python, new[] { Path.Combine(directory, "ztools", "squirrel.py"), "--help" }, directory, token);
         PluginVersionStorage.AtomicWrite(Path.Combine(directory, "installation.json"),
-            new PluginInstallation(repository, Commit: commit, Python: PythonVersion));
+            new PluginInstallation(repository, Commit: commit, Python: PythonVersion, ReleasedAt: committedAt));
         return directory;
     }
 

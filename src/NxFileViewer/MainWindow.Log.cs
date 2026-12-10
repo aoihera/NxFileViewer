@@ -25,7 +25,7 @@ public partial class MainWindow
         };
         public IBrush Brush => Level switch { "ERROR" or "CRITICAL" => Brushes.Salmon, "WARN" => Brushes.Orange, _ => Brushes.LightSkyBlue };
     }
-    private readonly string _sessionLogPath = Path.Combine(ViewerDataDirectory.Root, "Logs", "NxFileViewer-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N")[..8] + ".log");
+    private readonly string _sessionLogPath = Path.Combine(ViewerDataDirectory.Root, "Logs", $"{ViewerBrand.LogPrefix}-{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..8]}.log");
     private readonly DateTime _sessionStartedAt = DateTime.Now;
     private bool _sessionLogStarted;
     private bool _logRetentionApplied;
@@ -165,8 +165,11 @@ public partial class MainWindow
         if (!Directory.Exists(folder)) return;
         try
         {
+            var prefix = System.Text.RegularExpressions.Regex.Escape(ViewerBrand.LogPrefix);
             var paths = Directory.EnumerateFiles(folder, "*.log")
-                .Where(path => System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(path), @"\A(?:NxFileViewer|Avalonia)-\d{8}-\d{6}-[a-f0-9]{8}\.log\z", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+                .Where(path => System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(path),
+                    $@"\A(?:{prefix}|{ViewerBrand.LegacyLogPrefix}|Avalonia)-\d{{8}}-\d{{6}}-[a-f0-9]{{8}}\.log\z",
+                    System.Text.RegularExpressions.RegexOptions.IgnoreCase))
                 .OrderByDescending(path => path == _sessionLogPath)
                 .ThenByDescending(File.GetLastWriteTimeUtc)
                 .Skip(Math.Clamp(_preferences.LogFileRetention, 1, 100)).ToArray();

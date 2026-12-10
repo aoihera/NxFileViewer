@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
@@ -8,6 +9,7 @@ namespace Emignatik.NxFileViewer.Services.Updates;
 
 public static class OldVersionCleanup
 {
+    internal const int BackupLimit = 3;
     private static string Full(string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
     private static bool Inside(string path, string directory) => Full(path).StartsWith(Full(directory) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
 
@@ -18,15 +20,15 @@ public static class OldVersionCleanup
         return true;
     }
 
-    internal static bool SafeTree(string directory)
+    internal static bool SafeTree(string directory, bool forDeletion = true)
     {
         if (!NoLinks(directory)) return false;
         foreach (var entry in Directory.EnumerateFileSystemEntries(directory))
         {
             var attributes = File.GetAttributes(entry);
             if ((attributes & FileAttributes.ReparsePoint) != 0) return false;
-            if ((attributes & FileAttributes.Directory) != 0) { if (!SafeTree(entry)) return false; }
-            else
+            if ((attributes & FileAttributes.Directory) != 0) { if (!SafeTree(entry, forDeletion)) return false; }
+            else if (forDeletion)
             {
                 if (new FileInfo(entry).Length > 0 && (Path.GetExtension(entry).Equals(".keys", StringComparison.OrdinalIgnoreCase) ||
                     Path.GetFileName(entry).Equals("keys.txt", StringComparison.OrdinalIgnoreCase) ||
@@ -83,6 +85,26 @@ public static class OldVersionCleanup
             throw new IOException("Package engine directory is active, in use or unsafe to remove.");
         Directory.Delete(path, true);
     }
+
+    internal static IEnumerable<string> ExpiredBackups(IEnumerable<string> newestFirst, string? keep = null)
+    {
+        var remaining = BackupLimit - (Directory.Exists(keep) ? 1 : 0);
+        var protectedPath = keep == null ? null : Full(keep);
+        foreach (var backup in newestFirst)
+        {
+            if (string.Equals(Full(backup), protectedPath, StringComparison.OrdinalIgnoreCase)) continue;
+            if (remaining > 0) remaining--;
+            else yield return backup;
+        }
+    }
+
+    internal static void TryTrimBackups(Action trim)
+    {
+        try { trim(); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException or ArgumentException)
+        { Trace.TraceWarning("Could not remove an old update backup: {0}", error.Message); }
+    }
+
     public static IReadOnlyList<string> ViewerUpdateDirectories(string applicationDirectory)
     {
         var root = Full(Path.Combine(applicationDirectory, "Updates"));

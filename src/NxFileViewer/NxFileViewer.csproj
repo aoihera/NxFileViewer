@@ -1,19 +1,28 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <Version>4.2.1-beta1</Version>
+    <Version>4.2.1-beta2</Version>
     <ExplorerPackageVersion>1.0.5.0</ExplorerPackageVersion>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <AssemblyName>NxFileViewerFork</AssemblyName>
-    <AssemblyTitle>NxFileViewer Fork</AssemblyTitle>
-    <Product>NxFileViewer Fork</Product>
+    <ViewerDisplayName>NxFileViewer Fork</ViewerDisplayName>
+    <ViewerDataFolderName>NxFileViewerFork-Daten</ViewerDataFolderName>
+    <ViewerMacDataFolderName>NxFileViewer Fork</ViewerMacDataFolderName>
+    <ViewerLogPrefix>NxFileViewer</ViewerLogPrefix>
+    <ViewerReleaseSeries>legacy</ViewerReleaseSeries>
+    <AssemblyTitle>$(ViewerDisplayName)</AssemblyTitle>
+    <Product>$(ViewerDisplayName)</Product>
     <RootNamespace>NxFileViewer.Avalonia</RootNamespace>
     <ApplicationIcon>Shared/Styling/Icons/Icon.ico</ApplicationIcon>
     <!-- Preserve the reflection bindings used by the converted views. -->
     <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
   </PropertyGroup>
   <ItemGroup>
+    <AssemblyMetadata Include="ViewerDataFolderName" Value="$(ViewerDataFolderName)" />
+    <AssemblyMetadata Include="ViewerMacDataFolderName" Value="$(ViewerMacDataFolderName)" />
+    <AssemblyMetadata Include="ViewerLogPrefix" Value="$(ViewerLogPrefix)" />
+    <AssemblyMetadata Include="ViewerReleaseSeries" Value="$(ViewerReleaseSeries)" />
     <InternalsVisibleTo Include="NxFileViewer.Test" />
     <EmbeddedResource Include="Shared/Services/FileAssociations/Launcher/NxFileViewerFork.Open.exe" LogicalName="Viewer.AssociationLauncher" />
     <EmbeddedResource Include="../NxFileViewer.Explorer/Native/x64/NxFileViewer.Explorer.dll" LogicalName="Viewer.Explorer.x64" />
@@ -46,4 +55,5 @@
     <EmbeddedResource Include="../../docs/THIRD-PARTY-NOTICES.txt" LogicalName="Viewer.ThirdPartyNotices" />
     <Content Include="../../fw/hashes/*.json" Link="Plugins/fwhashes/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never" ExcludeFromSingleFile="true" />
   </ItemGroup>
+  <Import Project="../BuildIdentity.targets" />
 </Project>

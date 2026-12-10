@@ -38,6 +38,7 @@ public sealed class NszPluginManager(IAppSettings settings, ILogger<NszPluginMan
     private State? ReadState()
     {
         if (!settings.NszPluginActive) return null;
+        if (VersionStorage.IsModern) return ReadUnifiedState();
         if (!File.Exists(StatePath)) return null;
         using (var document = JsonDocument.Parse(File.ReadAllText(StatePath)))
         {
@@ -69,6 +70,8 @@ public sealed class NszPluginManager(IAppSettings settings, ILogger<NszPluginMan
             if (state == null) return false;
             if (string.Equals(Path.GetFullPath(selected), state.Executable, StringComparison.OrdinalIgnoreCase)) return true;
             var relative = Path.GetRelativePath(RootDirectory, state.Executable).Replace('\\', '/');
+            if (VersionStorage.IsModern && !File.Exists(selected) && (VersionStorage.IsLegacyManagedPath(selected) ||
+                selected.Replace('\\', '/').EndsWith("/" + relative, StringComparison.OrdinalIgnoreCase))) return true;
             return relative.StartsWith("version-", StringComparison.OrdinalIgnoreCase) &&
                 relative.Split('/').Length == 2 && Guid.TryParseExact(relative.Split('/')[0][8..], "N", out _) &&
                 !File.Exists(selected) && selected.Replace('\\', '/').EndsWith("/" + relative, StringComparison.OrdinalIgnoreCase);
@@ -103,13 +106,14 @@ public sealed class NszPluginManager(IAppSettings settings, ILogger<NszPluginMan
             { return keys.Nsz_NotInstalled; }
         }
     }
-    public bool CanRollback => UsesManagedInstallation && File.Exists(ReadState()?.PreviousExecutable);
+    public bool CanRollback => UsesManagedInstallation && (VersionStorage.HasArchivedBackup() || File.Exists(ReadState()?.PreviousExecutable));
 
     public System.Collections.Generic.IReadOnlyList<string> OldVersionDirectories()
     {
         EnsureEnabled();
         var state = ReadState();
-        return state == null ? Array.Empty<string>() : Updates.OldVersionCleanup.PluginVersions(RootDirectory, state.Executable, settings.NszExecutablePath);
+        return state == null ? Array.Empty<string>() : VersionStorage.ArchivedBackups()
+            .Concat(Updates.OldVersionCleanup.PluginVersions(RootDirectory, state.Executable, settings.NszExecutablePath)).ToArray();
     }
 
     public void RemoveOldVersions(System.Collections.Generic.IReadOnlyList<string> confirmedPaths)
@@ -120,6 +124,7 @@ public sealed class NszPluginManager(IAppSettings settings, ILogger<NszPluginMan
         {
             if (!OldVersionDirectories().Contains(Path.GetFullPath(path), StringComparer.OrdinalIgnoreCase))
                 throw new IOException("The old plugin version is no longer eligible for removal: " + path);
+            if (VersionStorage.RemoveArchivedBackup(Path.GetFullPath(path))) continue;
             if (state.PreviousExecutable != null && Path.GetFullPath(state.PreviousExecutable).StartsWith(
                 Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
             {
@@ -132,6 +137,11 @@ public sealed class NszPluginManager(IAppSettings settings, ILogger<NszPluginMan
     public void Rollback()
     {
         EnsureEnabled();
+        if (UsesManagedInstallation && VersionStorage.HasArchivedBackup())
+        {
+            settings.NszExecutablePath = VersionStorage.RestoreArchivedBackup();
+            return;
+        }
         var state = ReadState();
         if (!CanRollback || state == null) throw new InvalidOperationException("No previous NSZ version.");
         VersionStorage.VerifyExecutable(state.PreviousExecutable!);
@@ -218,7 +228,11 @@ public sealed class NszPluginManager(IAppSettings settings, ILogger<NszPluginMan
                 await using var existing = File.OpenRead(state.Executable);
                 var hash = Convert.ToHexString(await SHA256.HashDataAsync(existing, token).ConfigureAwait(false));
                 if (hash.Equals(state.ExecutableDigest ?? digest[7..], StringComparison.OrdinalIgnoreCase))
-                { progress.SetMode(false); return; }
+                {
+                    if (!automatic) ClearDownloadCache();
+                    progress.SetMode(false);
+                    return;
+                }
             }
         }
         var url = new Uri(asset.GetProperty("browser_download_url").GetString()!);
@@ -259,9 +273,13 @@ public sealed class NszPluginManager(IAppSettings settings, ILogger<NszPluginMan
                 sourceDigest = guiAsset.GetProperty("digest").GetString();
             }
             token.ThrowIfCancellationRequested();
-            await using var activated = File.OpenRead(executable);
-            var executableDigest = Convert.ToHexString(await SHA256.HashDataAsync(activated, token).ConfigureAwait(false));
-            WriteState(new(executable, tag, state?.Executable, state?.Version, sourceName, sourceDigest, executableDigest));
+            string executableDigest;
+            await using (var activated = File.OpenRead(executable))
+                executableDigest = Convert.ToHexString(await SHA256.HashDataAsync(activated, token).ConfigureAwait(false));
+            var installation = VersionStorage.EnsureMetadata(executable, new(ExternalSources.Current.NszRepository, tag,
+                SourceAssetName: sourceName, SourceDigest: sourceDigest, ExecutableDigest: executableDigest,
+                ReleasedAt: Updates.VersionArchiveNames.ReleaseDate(root)));
+            settings.NszExecutablePath = VersionStorage.Publish(executable, installation);
         }
         catch
         {
@@ -271,7 +289,18 @@ public sealed class NszPluginManager(IAppSettings settings, ILogger<NszPluginMan
             throw;
         }
         finally { progress.SetMode(false); }
+        ClearDownloadCache();
     }
+
+    private void ClearDownloadCache() => Updates.OldVersionCleanup.TryTrimBackups(() =>
+    {
+        foreach (var download in Updates.PluginStorageCleanup.Downloads(RootDirectory))
+            Updates.OldVersionCleanup.TryTrimBackups(() =>
+                Updates.PluginStorageCleanup.DeleteDownloads(RootDirectory, [download]));
+        var directory = Path.Combine(RootDirectory, "Downloads");
+        if (Directory.Exists(directory) && Updates.OldVersionCleanup.NoLinks(directory) &&
+            !Directory.EnumerateFileSystemEntries(directory).Any()) Directory.Delete(directory);
+    });
 
     private async Task DownloadVerifiedAsync(HttpClient client, JsonElement asset, string destination, CancellationToken token)
     {

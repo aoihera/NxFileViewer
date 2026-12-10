@@ -7,11 +7,11 @@ namespace Emignatik.NxFileViewer.Services.Updates;
 
 public sealed record PluginInstallation(string Repository, string? Version = null, string? Commit = null,
     string? Sha256 = null, string? SourceAssetName = null, string? SourceDigest = null,
-    string? ExecutableDigest = null, string? Python = null);
+    string? ExecutableDigest = null, string? Python = null, DateTimeOffset? ReleasedAt = null);
 public sealed record PluginVersionPointers(string Current, string? Previous);
 
 /// <summary>Shared portable pointer and immutable per-installation metadata format.</summary>
-public sealed class PluginVersionStorage(string rootDirectory, string pointerPath)
+public sealed partial class PluginVersionStorage(string rootDirectory, string pointerPath)
 {
     private sealed record Document(int SchemaVersion, string Current, string? Previous);
     private static readonly JsonSerializerOptions Json = new() {
@@ -28,15 +28,21 @@ public sealed class PluginVersionStorage(string rootDirectory, string pointerPat
     }
     public PluginVersionPointers? Read()
     {
+        if (ReadCatalog().Plugins.TryGetValue(Component, out var current))
+        {
+            var active = ResolveCatalogPath(current.Active);
+            if (!IsInside(active, Active)) throw new InvalidDataException("Invalid active plugin path.");
+            return new(active, null);
+        }
         if (!File.Exists(Pointer)) return null;
         using var json = JsonDocument.Parse(File.ReadAllText(Pointer));
         if (!json.RootElement.TryGetProperty("SchemaVersion", out var schema) || schema.GetInt32() != 1)
             throw new InvalidDataException("Unsupported plugin pointer schema.");
-        var current = json.RootElement.GetProperty("Current").GetString();
-        if (string.IsNullOrWhiteSpace(current)) throw new InvalidDataException("Missing current plugin installation.");
+        var executable = json.RootElement.GetProperty("Current").GetString();
+        if (string.IsNullOrWhiteSpace(executable)) throw new InvalidDataException("Missing current plugin installation.");
         var previous = json.RootElement.TryGetProperty("Previous", out var p) ? p.GetString() : null;
         var directory = Path.GetDirectoryName(Pointer)!;
-        return new(Inside(Path.GetFullPath(current, directory)),
+        return new(Inside(Path.GetFullPath(executable, directory)),
             previous == null ? null : Inside(Path.GetFullPath(previous, directory)));
     }
     public void Write(string current, string? previous)

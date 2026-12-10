@@ -7,6 +7,32 @@ namespace LibHac.NSZ.Test;
 public class SolidNczTest
 {
     [Fact]
+    public void SolidCacheUsesConfiguredDirectoryAndRemovesItsFile()
+    {
+        const string setting = "NxFileViewer.NczCacheDirectory";
+        var previous = AppContext.GetData(setting);
+        var directory = Directory.CreateTempSubdirectory("nxfv-test-");
+        var cachePath = Path.Combine(directory.FullName, "Temp", "NCZ");
+        try
+        {
+            AppContext.SetData(setting, cachePath);
+            using var source = CreateNcz(new byte[] { 42 }, 1);
+            using (var stream = new NczBlocklessDecompressionStream(NczHeader.Read(source), source))
+            {
+                Assert.False(Directory.Exists(cachePath));
+                Assert.Equal(42, stream.ReadByte());
+                Assert.True(Directory.Exists(cachePath));
+            }
+            Assert.Empty(Directory.GetFiles(cachePath));
+        }
+        finally
+        {
+            AppContext.SetData(setting, previous);
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public void OriginalStreamIncludesHeaderAndDecodedPayloadWithoutKeys()
     {
         var payload = new byte[8192];

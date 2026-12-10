@@ -37,7 +37,25 @@ public sealed class InstalledDataStatusTest : IDisposable
         File.WriteAllText(path, "{}");
         File.SetLastWriteTimeUtc(path, new DateTime(2026, 10, 7, 10, 0, 0, DateTimeKind.Utc));
         Assert.Equal(File.GetLastWriteTimeUtc(path), InstalledDataStatus.TitleDbDate(_root, "DE.de"));
+        Assert.False(File.Exists(path));
+        Assert.True(File.Exists(Path.Combine(directory, "blawar", "titledb", "DE.de.json")));
         Assert.Null(InstalledDataStatus.TitleDbDate(_root, "../../outside"));
+    }
+
+    [Fact]
+    public void FlatBlawarCatalogDoesNotOverwriteTheProviderCache()
+    {
+        var directory = Path.Combine(_root, "Plugins", "TitleDB");
+        var repository = Directory.CreateDirectory(Path.Combine(directory, "blawar", "titledb")).FullName;
+        var current = Path.Combine(repository, "US.en.json");
+        var legacy = Path.Combine(directory, "US.en.json");
+        File.WriteAllText(current, "current catalog");
+        File.WriteAllText(legacy, "older catalog");
+
+        Assert.NotNull(InstalledDataStatus.TitleDbDate(_root, "US.en"));
+        Assert.Equal("current catalog", File.ReadAllText(current));
+        Assert.Equal("older catalog", File.ReadAllText(Path.Combine(repository, "legacy", "US.en.json")));
+        Assert.False(File.Exists(legacy));
     }
     public void Dispose() { if (Directory.Exists(_root)) Directory.Delete(_root, true); }
 }

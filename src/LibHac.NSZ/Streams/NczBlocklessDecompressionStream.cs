@@ -42,10 +42,7 @@ public class NczBlocklessDecompressionStream : Stream
             return 0;
 
         // Create only on first read. DeleteOnClose also cleans up after failed reads.
-        if (_cache == null) Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, "Temp", "NCZ"));
-        _cache ??= new FileStream(Path.Combine(AppContext.BaseDirectory, "Temp", "NCZ", Path.GetRandomFileName()),
-            FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 64 * 1024,
-            FileOptions.DeleteOnClose | FileOptions.RandomAccess);
+        _cache ??= OpenCache();
         var end = _position + count;
         while (_decodedLength < end)
         {
@@ -64,6 +61,25 @@ public class NczBlocklessDecompressionStream : Stream
         _cache.ReadExactly(buffer[..count]);
         _position = end;
         return count;
+    }
+
+    private static FileStream OpenCache()
+    {
+        var root = Path.GetTempPath();
+        if (AppContext.GetData("NxFileViewer.NczCacheDirectory") is string directory)
+            root = Directory.CreateDirectory(directory).FullName;
+
+        var options = new FileStreamOptions
+        {
+            Mode = FileMode.CreateNew,
+            Access = FileAccess.ReadWrite,
+            Share = FileShare.None,
+            BufferSize = 64 * 1024,
+            Options = FileOptions.DeleteOnClose | FileOptions.RandomAccess
+        };
+        if (!OperatingSystem.IsWindows())
+            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        return new FileStream(Path.Combine(root, "nxfv-ncz-" + Path.GetRandomFileName()), options);
     }
 
     public override long Position

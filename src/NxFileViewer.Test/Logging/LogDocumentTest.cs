@@ -29,6 +29,9 @@ public class LogDocumentTest
         Assert.Equal(startup, current?.Details);
         var legacy = LogDocument.GetSessionInfo(LogDocument.Read(new StringReader(Sample), token));
         Assert.Equal("NxFileViewer Fork v4.1.0", legacy?.Summary);
+        var renamed = LogDocument.GetSessionInfo(LogDocument.Read(new StringReader(
+            "13:33:02  [INFO]  NXForge session started. Version: 1.0.0"), token));
+        Assert.Equal("NXForge v1.0.0", renamed?.Summary);
         Assert.Null(LogDocument.GetSessionInfo(LogDocument.Read(new StringReader("13:33:02  [INFO]  Test"), token)));
     }
 

@@ -94,7 +94,7 @@ function supportIdOverviewRows(PDO $db, string $search, string $filter, int $day
     }
     $total = (int)supportQuery($db, 'SELECT COUNT(*)' . $join . 'WHERE ' . $where, $args)->fetchColumn();
     $statement = $db->prepare('SELECT p.support_id, p.display_name, p.created_at, p.updated_at,
-        u.version, u.platform, u.process_architecture, u.ui_framework, u.last_seen, u.os_description, u.distribution, u.runtime_version,
+        u.version, u.build_version, u.platform, u.process_architecture, u.ui_framework, u.last_seen, u.os_description, u.distribution, u.runtime_version,
         COALESCE(d.program_delivery, \'unknown\') AS program_delivery,
         m.report_type,m.system_reports_enabled,m.standard_last_seen,m.system_last_seen,' . $testColumn . ' AS is_test, ' . $testLabelColumn . ' AS test_label,
         (SELECT COUNT(*) FROM support_issues i WHERE i.internal_id = p.internal_id) AS issue_count'

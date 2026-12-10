@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Emignatik.NxFileViewer.Logging;
 using Microsoft.Extensions.Logging;
+using NxFileViewer.Avalonia;
 using Xunit;
 
 namespace Emignatik.NxFileViewer.Test.Logging;
@@ -39,7 +40,7 @@ public sealed class SessionFileLogTest : IDisposable
             using var log = new SessionFileLog(_root);
             log.Write(LogLevel.Information, "launch " + start);
         }
-        var files = Directory.GetFiles(_root, "NxFileViewer-*.log");
+        var files = Directory.GetFiles(_root, $"{ViewerBrand.LogPrefix}-*.log");
         Assert.Equal(5, files.Length);
         var contents = string.Join("\n", files.Select(File.ReadAllText));
         Assert.DoesNotContain("launch 0", contents);
@@ -96,9 +97,9 @@ public sealed class SessionFileLogTest : IDisposable
         using var log = new SessionFileLog(_root);
         var assembly = typeof(SessionFileLog).Assembly;
         var version = System.Reflection.CustomAttributeExtensions.GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>(assembly)!.InformationalVersion;
-        using var reader = new StreamReader(new FileStream(Assert.Single(Directory.GetFiles(_root, "NxFileViewer-*.log")), FileMode.Open, FileAccess.Read, FileShare.ReadWrite));
+        using var reader = new StreamReader(new FileStream(Assert.Single(Directory.GetFiles(_root, $"{ViewerBrand.LogPrefix}-*.log")), FileMode.Open, FileAccess.Read, FileShare.ReadWrite));
         var firstLine = reader.ReadLine()!;
-        Assert.Contains("[Information] NxFileViewer Fork session started.", firstLine);
+        Assert.Contains($"[Information] {ViewerBrand.DisplayName} session started.", firstLine);
         Assert.Contains("Version: " + version + ";", firstLine);
         Assert.Contains("Assembly: " + assembly.GetName().Version, firstLine);
         Assert.Contains("Platform: Windows;", firstLine);

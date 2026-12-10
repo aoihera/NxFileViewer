@@ -6,7 +6,6 @@ using System.Text.RegularExpressions;
 using Emignatik.NxFileViewer.Services.Updates;
 using System.Net.Http;
 using System.Net.Http.Json;
-using System.Reflection;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Emignatik.NxFileViewer.Logging;
@@ -22,9 +21,7 @@ internal static partial class UsageStatisticsService
         Timeout = TimeSpan.FromSeconds(10)
     };
 
-    internal static string BuildVersion { get; } = typeof(UsageStatisticsService).Assembly
-        .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
-        ?? typeof(UsageStatisticsService).Assembly.GetName().Version?.ToString() ?? "unknown";
+    internal static string BuildVersion => ViewerBuildIdentity.ReportVersion;
 
     internal static async Task SendStartupAsync(Settings.IAppSettings settings, Action<string>? reportIssue = null)
     {
@@ -38,7 +35,7 @@ internal static partial class UsageStatisticsService
             }
             var participant = SupportIdentityClient.Participant();
             var buildVersion = BuildVersion;
-            var directory = Path.Combine(global::NxFileViewer.Avalonia.ViewerDataDirectory.Root, "UsageStatistics");
+            var directory = ApplicationDataPaths.UpdateCache(global::NxFileViewer.Avalonia.ViewerDataDirectory.Root);
             var day = DateTime.UtcNow.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
             var endpoint = new Uri(report, "usage.php").AbsoluteUri;
             var environment = SessionEnvironment.Capture();
@@ -59,6 +56,38 @@ internal static partial class UsageStatisticsService
             // Reporting must never interrupt application startup.
             reportIssue?.Invoke("Usage statistics report failed: " + error.Message);
         }
+    }
+
+    internal static void MigrateLocalState(string applicationDirectory)
+    {
+        var legacy = Path.Combine(applicationDirectory, "UsageStatistics");
+        if (!Directory.Exists(legacy)) return;
+        var directory = ApplicationDataPaths.UpdateCache(applicationDirectory);
+        var formerState = Path.Combine(legacy, "usage-statistics.json");
+        var formerLock = Path.Combine(legacy, "usage-statistics.lock");
+        var state = Path.Combine(directory, "usage-statistics.json");
+        var currentLock = Path.Combine(directory, "usage-statistics.lock");
+        try
+        {
+            if (!OldVersionCleanup.NoLinks(legacy) || !OldVersionCleanup.NoLinks(formerState) ||
+                !OldVersionCleanup.NoLinks(formerLock) || !OldVersionCleanup.NoLinks(state) ||
+                !OldVersionCleanup.NoLinks(currentLock)) return;
+            Directory.CreateDirectory(directory);
+            using (new FileStream(currentLock, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+            using (new FileStream(formerLock, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+            {
+                if (File.Exists(formerState))
+                {
+                    if (!File.Exists(state) || File.GetLastWriteTimeUtc(formerState) > File.GetLastWriteTimeUtc(state))
+                        File.Move(formerState, state, overwrite: true);
+                    else File.Delete(formerState);
+                }
+            }
+            File.Delete(formerLock);
+            if (Directory.GetFileSystemEntries(legacy).Length == 0) Directory.Delete(legacy);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        { System.Diagnostics.Trace.TraceWarning("Could not move usage statistics state: {0}", error.Message); }
     }
 
     internal static async Task SendOnceAsync(string directory, UsageState attempt, Func<string, Task> send)

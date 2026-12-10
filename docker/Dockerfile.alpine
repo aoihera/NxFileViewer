@@ -2,11 +2,15 @@ FROM mcr.microsoft.com/dotnet/sdk:10.0-alpine AS build
 WORKDIR /source
 COPY . .
 WORKDIR /source/src
-RUN dotnet publish NxFileViewer/NxFileViewer.csproj -c Release -o /publish --self-contained false
+ARG NXFV_SOURCE_COMMIT
+ARG NXFV_SOURCE_STATE
+ARG NXFV_SOURCE_ID
+RUN dotnet publish NxFileViewer/NxFileViewer.csproj -c Release -o /publish \
+    --use-current-runtime --self-contained false -p:UseAppHost=false -p:DebugType=None -p:DebugSymbols=false
 
 FROM mcr.microsoft.com/dotnet/runtime:10.0-alpine
 RUN apk add --no-cache \
-    bash fontconfig font-dejavu gcompat icu-libs libice libsm libx11 libxext libxi libxrandr \
+    bash dbus thunar fontconfig font-dejavu gcompat icu-libs libice libsm libx11 libxext libxi libxrandr \
     mesa-gl novnc openbox util-linux x11vnc xdpyinfo xmessage xvfb \
     && (grep -q '^app:' /etc/group || addgroup -S app) \
     && (grep -q '^app:' /etc/passwd || adduser -S -G app app)

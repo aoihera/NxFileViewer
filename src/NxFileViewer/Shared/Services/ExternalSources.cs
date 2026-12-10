@@ -24,6 +24,7 @@ public sealed record ExternalSourceConfiguration(int SchemaVersion, GitHubConten
     public string? ProjectRepository { get; init; }
     public string? DiscordUrl { get; init; }
     public string? BuyMeACoffeeUrl { get; init; }
+    public string? PayPalUrl { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public string ProjectGitHubUrl => "https://github.com/" + (ProjectRepository ?? ExplorerRepository);
     [System.Text.Json.Serialization.JsonIgnore]
@@ -92,7 +93,7 @@ public static class ExternalSources
         if (config.ExplorerSources == null) throw new InvalidDataException("Explorer sources cannot be null.");
         ValidateRepositories(config.ExplorerSourceSpecs);
         if (config.ProjectRepository != null) _ = ViewerUpdateMetadata.Repository(config.ProjectRepository);
-        foreach (var link in new[] { config.DiscordUrl, config.BuyMeACoffeeUrl })
+        foreach (var link in new[] { config.DiscordUrl, config.BuyMeACoffeeUrl, config.PayPalUrl })
             if (link != null) _ = ViewerUpdateSource.Https(link);
         var titleSources = config.TitleDbAlternatives.Prepend(config.TitleDb).ToArray();
         if (titleSources.Any(source => source.Sources.Length != 0) ||

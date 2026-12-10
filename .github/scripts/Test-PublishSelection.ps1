@@ -5,6 +5,10 @@ $global:publishSelectionCalls = [Collections.Generic.List[object]]::new()
 function dotnet {
     if ($global:publishSelectionStartupProbe) { throw 'Publish startup reached dotnet.' }
     $arguments = @($args)
+    if ($arguments[0] -eq 'msbuild') {
+        $global:LASTEXITCODE = 0
+        return 'a' * 64
+    }
     $rid = $arguments[[Array]::IndexOf($arguments, '-r') + 1]
     $output = $arguments[[Array]::IndexOf($arguments, '-o') + 1]
     $contained = $arguments[[Array]::IndexOf($arguments, '--self-contained') + 1]

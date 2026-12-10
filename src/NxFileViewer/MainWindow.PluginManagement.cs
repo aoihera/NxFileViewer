@@ -133,8 +133,7 @@ public partial class MainWindow
                 async (progress, token) =>
                 {
                     versions.Synchronize();
-                    versions.Select(component, await install(progress, token));
-                    versions.Synchronize();
+                    versions.ActivateInstalled(component, await install(progress, token));
                 },
                 versions.CanRollback(component), () => versions.Rollback(component),
                 () => versions.OldVersions(component), paths => versions.Remove(component, paths), () =>
@@ -147,8 +146,10 @@ public partial class MainWindow
                             _preferences = _preferences with { RustBackendPath = selected };
                             break;
                         case PackageComponent.Desktop:
-                            RustDesktopPath.Text = _editedSharedSettings.RustDesktopExecutablePath = selected;
+                            _editedSharedSettings.RustDesktopExecutablePath = selected;
                             _preferences = _preferences with { RustDesktopPath = selected };
+                            RustDesktopPath.Text = selected;
+                            ShowManagedPluginPath(RustDesktopPath, versions.ManagedPath(PackageComponent.Desktop));
                             break;
                         case PackageComponent.Kronos:
                             _preferences.SharedSettings.KronosPackageDirectory = _editedSharedSettings.KronosPackageDirectory = selected;
@@ -165,8 +166,13 @@ public partial class MainWindow
     {
         box.PlaceholderText = File.Exists(managed) ? managed : null;
         var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        if (box.PlaceholderText != null && string.Equals(box.Text?.Trim(), managed, comparison))
-            box.Text = null;
+        if (box.PlaceholderText == null || string.IsNullOrWhiteSpace(box.Text)) return;
+        try
+        {
+            if (string.Equals(Path.GetFullPath(box.Text.Trim()), Path.GetFullPath(box.PlaceholderText), comparison))
+                box.Text = null;
+        }
+        catch (Exception error) when (error is IOException or ArgumentException or NotSupportedException) { }
     }
 
     private void AddPluginRow(Control content)
@@ -262,7 +268,8 @@ public partial class MainWindow
         return panel;
     }
 
-    private async Task<bool> ConfirmPluginCleanupAsync(string title, string message, string? confirmLabel = null, string? cancelLabel = null)
+    private async Task<bool> ConfirmPluginCleanupAsync(string title, string message, string? confirmLabel = null, string? cancelLabel = null,
+        Control? details = null, Action<Button>? configureConfirm = null)
     {
         var dialog = new Window
         {
@@ -276,16 +283,23 @@ public partial class MainWindow
             RequestedThemeVariant = ActualThemeVariant
         };
         var confirm = new Button { Content = confirmLabel ?? title, MinWidth = 88, HorizontalContentAlignment = HorizontalAlignment.Center };
+        configureConfirm?.Invoke(confirm);
         var cancel = new Button { Content = cancelLabel ?? _text.CancelAction, IsCancel = true, IsDefault = cancelLabel != null,
             MinWidth = 88, HorizontalContentAlignment = HorizontalAlignment.Center };
         confirm.Click += (_, _) => dialog.Close(true);
         cancel.Click += (_, _) => dialog.Close(false);
+        var summary = new StackPanel
+        {
+            Spacing = 8,
+            Children = { new TextBlock { Text = message, TextWrapping = global::Avalonia.Media.TextWrapping.Wrap } }
+        };
+        if (details != null) summary.Children.Add(details);
         dialog.Content = new StackPanel
         {
             Margin = new Thickness(16), Spacing = 14,
             Children =
             {
-                new ScrollViewer { MaxHeight = 280, Content = new TextBlock { Text = message, TextWrapping = global::Avalonia.Media.TextWrapping.Wrap } },
+                new ScrollViewer { MaxHeight = details == null ? 280 : 380, Content = summary },
                 new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
                     Spacing = 8, Children = { confirm, cancel } }
             }

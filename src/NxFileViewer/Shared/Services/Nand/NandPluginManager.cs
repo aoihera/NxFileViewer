@@ -42,6 +42,7 @@ public sealed class NandPluginManager(IAppSettings settings, string? rootDirecto
     }
     private State? ReadState()
     {
+        if (VersionStorage.IsModern) return ReadUnifiedState();
         if (!settings.NandPluginActive) return null;
         if (!File.Exists(StatePath)) return null;
         using (var document = JsonDocument.Parse(File.ReadAllText(StatePath)))
@@ -65,6 +66,8 @@ public sealed class NandPluginManager(IAppSettings settings, string? rootDirecto
             if (state == null) return false;
             if (string.Equals(Path.GetFullPath(selected), state.Executable, StringComparison.OrdinalIgnoreCase)) return true;
             var relative = Path.GetRelativePath(RootDirectory, state.Executable).Replace('\\', '/');
+            if (VersionStorage.IsModern && !File.Exists(selected) && (VersionStorage.IsLegacyManagedPath(selected) ||
+                selected.Replace('\\', '/').EndsWith("/" + relative, StringComparison.OrdinalIgnoreCase))) return true;
             return relative.StartsWith("version-", StringComparison.OrdinalIgnoreCase) &&
                 relative.Split('/').Length == 2 && Guid.TryParseExact(relative.Split('/')[0][8..], "N", out _) &&
                 !File.Exists(selected) && selected.Replace('\\', '/').EndsWith("/" + relative, StringComparison.OrdinalIgnoreCase);
@@ -78,7 +81,7 @@ public sealed class NandPluginManager(IAppSettings settings, string? rootDirecto
     public string ExecutablePath => !settings.NandPluginActive ? "" : UsesManagedInstallation ? ReadState()?.Executable ?? "" : Path.GetFullPath(settings.NandExecutablePath);
     public bool CanRollback
     {
-        get { try { return UsesManagedInstallation && File.Exists(ReadState()?.PreviousExecutable); } catch { return false; } }
+        get { try { return UsesManagedInstallation && (VersionStorage.HasArchivedBackup() || File.Exists(ReadState()?.PreviousExecutable)); } catch { return false; } }
     }
     public string Status
     {
@@ -125,7 +128,8 @@ public sealed class NandPluginManager(IAppSettings settings, string? rootDirecto
     {
         EnsureEnabled();
         var state = ReadState();
-        return state == null ? Array.Empty<string>() : Updates.OldVersionCleanup.PluginVersions(RootDirectory, state.Executable, settings.NandExecutablePath);
+        return state == null ? Array.Empty<string>() : VersionStorage.ArchivedBackups()
+            .Concat(Updates.OldVersionCleanup.PluginVersions(RootDirectory, state.Executable, settings.NandExecutablePath)).ToArray();
     }
 
     public void RemoveOldVersions(System.Collections.Generic.IReadOnlyList<string> confirmedPaths)
@@ -136,6 +140,7 @@ public sealed class NandPluginManager(IAppSettings settings, string? rootDirecto
         {
             if (!OldVersionDirectories().Contains(Path.GetFullPath(path), StringComparer.OrdinalIgnoreCase))
                 throw new IOException("The old plugin version is no longer eligible for removal: " + path);
+            if (VersionStorage.RemoveArchivedBackup(Path.GetFullPath(path))) continue;
             if (state.PreviousExecutable != null && Path.GetFullPath(state.PreviousExecutable).StartsWith(
                 Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
             {
@@ -148,6 +153,11 @@ public sealed class NandPluginManager(IAppSettings settings, string? rootDirecto
     public void Rollback()
     {
         EnsureEnabled();
+        if (UsesManagedInstallation && VersionStorage.HasArchivedBackup())
+        {
+            settings.NandExecutablePath = VersionStorage.RestoreArchivedBackup();
+            return;
+        }
         var state = ReadState();
         if (!CanRollback || state == null) throw new InvalidOperationException("No previous NAND version.");
         VersionStorage.VerifyExecutable(state.PreviousExecutable!);
@@ -195,6 +205,7 @@ public sealed class NandPluginManager(IAppSettings settings, string? rootDirecto
         Directory.CreateDirectory(RootDirectory);
         var staging = Path.Combine(RootDirectory, "version-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(staging);
+        string executable;
         try
         {
             var zip = Path.Combine(staging, "package.zip");
@@ -208,12 +219,14 @@ public sealed class NandPluginManager(IAppSettings settings, string? rootDirecto
             File.Delete(zip);
             var executables = Directory.GetFiles(unpacked, "NxNandManager.exe", SearchOption.AllDirectories);
             if (executables.Length != 1) throw new InvalidDataException("Unexpected NAND package layout.");
-            var executable = executables[0];
+            executable = executables[0];
             (compatibilityCheck ?? CheckCompatibility)(executable, token);
             token.ThrowIfCancellationRequested();
-            using var activated = File.OpenRead(executable);
-            var hash = Convert.ToHexString(SHA256.HashData(activated));
-            WriteState(new(executable, tag, digest, hash, state?.Executable, state?.Version));
+            string hash;
+            using (var activated = File.OpenRead(executable)) hash = Convert.ToHexString(SHA256.HashData(activated));
+            var installation = VersionStorage.EnsureMetadata(executable, new(ExternalSources.Current.NandRepository, tag,
+                SourceDigest: digest, ExecutableDigest: hash, ReleasedAt: Updates.VersionArchiveNames.ReleaseDate(root)));
+            settings.NandExecutablePath = VersionStorage.Publish(executable, installation);
         }
         catch
         {

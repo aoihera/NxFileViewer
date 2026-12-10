@@ -32,7 +32,7 @@ Direct ZIP firmware hashing can read entries without extraction; navigating mixe
 
 **Check online hashes** loads and validates references in memory and reports their count. It does not verify firmware files or save references.
 
-**Update offline hashes** explicitly downloads and validates the complete reference set before replacing local `Plugins/fwhashes`. The previous folder remains as `Plugins/fwhashes-backup-<id>`. Download failures, validation errors and cancellation before publication retain the current set. Normal firmware checks still prefer fresh online references.
+**Update offline hashes** explicitly downloads and validates the complete reference set before replacing local `Plugins/fwhashes`. The previous set is kept temporarily during replacement and removed once the new set is in place. Download failures, validation errors and cancellation before publication retain the current set. Normal firmware checks still prefer fresh online references.
 
 See [reference maintenance](../fw/README.md) for database generation.
 

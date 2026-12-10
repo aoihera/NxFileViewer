@@ -21,9 +21,8 @@ public static class FirmwareReferenceStore
             (Directory.Exists(target) && (File.GetAttributes(target) & FileAttributes.ReparsePoint) != 0))
             throw new IOException("Firmware references must be in the program directory.");
         var stage = Path.Combine(root, ".fwhashes-stage-" + Guid.NewGuid().ToString("N"));
-        var backup = Path.Combine(root, "fwhashes-backup-" + Guid.NewGuid().ToString("N"));
+        var rollback = Path.Combine(root, ".fwhashes-replace-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(stage);
-        var backedUp = false;
         try
         {
             foreach (var manifest in manifests)
@@ -32,12 +31,24 @@ public static class FirmwareReferenceStore
                 File.WriteAllText(Path.Combine(stage, manifest.Key), manifest.Value);
             }
             token.ThrowIfCancellationRequested();
-            if (Directory.Exists(target)) { Directory.Move(target, backup); backedUp = true; }
+            var lockPath = Path.Combine(root, ".fwhashes.lock");
+            if (File.Exists(lockPath) && (File.GetAttributes(lockPath) & FileAttributes.ReparsePoint) != 0)
+                throw new IOException("The firmware update lock must not be a symbolic link.");
+            using var updateLock = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            token.ThrowIfCancellationRequested();
+            var replacing = Directory.Exists(target);
+            if (replacing) Directory.Move(target, rollback);
             try { Directory.Move(stage, target); }
             catch
             {
-                if (backedUp && !Directory.Exists(target)) Directory.Move(backup, target);
+                if (replacing && !Directory.Exists(target)) Directory.Move(rollback, target);
                 throw;
+            }
+            if (replacing)
+            {
+                try { Directory.Delete(rollback, recursive: true); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                { throw new IOException("Firmware references were updated, but the temporary previous set could not be removed.", error); }
             }
         }
         finally

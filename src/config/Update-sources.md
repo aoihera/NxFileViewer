@@ -96,7 +96,7 @@ Edit [external-sources.json](external-sources.json) before building or publishin
 - `NszRepository`, `NandRepository`: GitHub `owner/repository` used for release discovery and allowed plugin download paths.
 - `ExplorerRepository`: GitHub repository used to discover Explorer setup releases.
 - `TitlePageUrl`, `TitleInfoApiUrl`, `NLibApiUrl`, `NxContentPageUrl`: HTTPS templates for title websites/API defaults and Settings presets. Keep `{TitleId}` and, where needed, `{Language}`.
-- `ProjectRepository`, `DiscordUrl` and `BuyMeACoffeeUrl` configure the project links in the Info tab. The project repository also determines where the Viewer opens and searches GitHub issues. Omit either of the two URL fields to hide its button.
+- `ProjectRepository`, `DiscordUrl`, `BuyMeACoffeeUrl` and `PayPalUrl` configure the project links in the Info tab. The project repository also determines where the Viewer opens and searches GitHub issues. Omit an optional URL to hide its button.
 - `PluginPlatforms` maps each managed plugin (`Nsz`, `Nand`, `Rust`, `Desktop`, `Kronos`) and OS architecture to its exact package filename. An omitted runtime disables managed installation on that platform. NSZ on Windows can specify a `FallbackAsset`. The NAND asset accepts `{tag}`, and the Kronos Python archive accepts `{version}`. NxNandManager and Kronos use Windows-specific installers. The installer still handles validation, downloads and package layout.
 
 For example, changing the firmware repository, branch and folder changes both the update check and the actual hash downloads together:

@@ -216,7 +216,8 @@ internal static partial class AvaloniaAppUpdater
         return path;
     }
 
-    internal static void ApplyMacBundle(string stage, string install, UpdateJob job, string rid, Action<ProcessStartInfo> launch)
+    internal static void ApplyMacBundle(string stage, string install, UpdateJob job, string rid, Action<ProcessStartInfo> launch,
+        string? dataRoot = null)
     {
         if (GetMacBundleExecutable(install, job) is not { } previous)
             throw new InvalidDataException("Invalid macOS update target.");
@@ -233,10 +234,15 @@ internal static partial class AvaloniaAppUpdater
         var previousDirectory = Path.GetDirectoryName(previous)!;
         var nextDirectory = Path.Combine(payload, "Contents", "MacOS");
         if (ViewerDataMigration.HasData(previousDirectory) &&
-            (!OperatingSystem.IsMacOS() || !ViewerDataMigration.WasCopied(previousDirectory, ViewerDataDirectory.GetMacBundleDataRoot())))
+            (!OperatingSystem.IsMacOS() || !ViewerDataMigration.WasCopied(previousDirectory, dataRoot ?? ViewerDataDirectory.GetMacBundleDataRoot())))
         {
             var result = ViewerDataMigration.Copy(previousDirectory, nextDirectory);
             if (result.Conflicts != 0) throw new IOException("The new bundle conflicts with existing program data.");
+        }
+        if (dataRoot != null)
+        {
+            ApplyMacBundleFromDataDirectory(stage, install, job, rid, launch, target, payload);
+            return;
         }
         var backup = Path.Combine(stage, "previous.app");
         Directory.Move(target, backup);
@@ -252,5 +258,61 @@ internal static partial class AvaloniaAppUpdater
             Directory.Move(backup, target);
             throw;
         }
+    }
+
+    private static void ApplyMacBundleFromDataDirectory(string stage, string install, UpdateJob job, string rid,
+        Action<ProcessStartInfo> launch, string target, string payload)
+    {
+        var staging = Path.Combine(install, ".nxfv-" + Guid.NewGuid().ToString("N"));
+        var archive = Path.Combine(stage, "previous.app.zip");
+        Directory.CreateDirectory(staging);
+        var nextBundle = Path.Combine(staging, "replacement");
+        var previousBundle = Path.Combine(staging, "previous");
+        var replaced = false;
+        try
+        {
+            RunDitto(payload, nextBundle);
+            if (Path.GetFileName(ReadMacBundleExecutable(nextBundle, rid)) != job.Executable ||
+                !MacBundleFiles(nextBundle).SequenceEqual(MacBundleFiles(payload)))
+                throw new IOException("The staged app bundle changed during the copy.");
+            RunDitto("-c", "-k", "--sequesterRsrc", "--keepParent", target, archive);
+            Directory.Move(target, previousBundle);
+            replaced = true;
+            Directory.Move(nextBundle, target);
+            launch(new ProcessStartInfo(Path.Combine(target, "Contents", "MacOS", job.Executable))
+            {
+                UseShellExecute = false, WorkingDirectory = install
+            });
+            replaced = false;
+        }
+        catch
+        {
+            if (replaced)
+            {
+                if (Directory.Exists(target)) Directory.Move(target, nextBundle);
+                Directory.Move(previousBundle, target);
+                replaced = false;
+            }
+            throw;
+        }
+        finally
+        {
+            // A failed restoration keeps the staging folder and its backup for recovery.
+            if (!replaced)
+            {
+                try { Directory.Delete(staging, recursive: true); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                { Console.Error.WriteLine(error.Message); }
+            }
+        }
+    }
+
+    private static void RunDitto(params string[] arguments)
+    {
+        var start = new ProcessStartInfo("/usr/bin/ditto") { UseShellExecute = false };
+        foreach (var argument in arguments) start.ArgumentList.Add(argument);
+        using var process = Process.Start(start) ?? throw new IOException("Could not start ditto.");
+        process.WaitForExit();
+        if (process.ExitCode != 0) throw new IOException($"ditto failed with exit code {process.ExitCode}.");
     }
 }

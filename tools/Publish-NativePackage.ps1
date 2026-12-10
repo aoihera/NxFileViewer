@@ -10,13 +10,15 @@ param(
     [string]$PublishDirectory,
     [string]$ExecutableName,
     [string]$OutputDirectory,
-    [switch]$IncludeDmg
+    [switch]$IncludeDmg, [switch]$AppBundle
 )
 
 $ErrorActionPreference = 'Stop'
 $utf8 = [Text.UTF8Encoding]::new($false)
 $stage = Split-Path -Parent $PublishDirectory
-$displayName = if ($AppName -eq 'NxFileViewerFork.LogViewer') { 'NxFileViewer Fork LogViewer' } else { 'NxFileViewer Fork' }
+$project = [xml](Get-Content -LiteralPath (Join-Path $PSScriptRoot '../src/NxFileViewer/NxFileViewer.csproj') -Raw)
+$displayName = $project.SelectSingleNode('/Project/PropertyGroup/ViewerDisplayName').InnerText
+if ($AppName -eq 'NxFileViewerFork.LogViewer') { $displayName += ' LogViewer' }
 $iconSource = Join-Path $PSScriptRoot '../src/Resources/nxfv-xci.png'
 
 if ($Format -eq 'AppImage') {
@@ -63,7 +65,7 @@ Terminal=false
         $env:APPIMAGE_EXTRACT_AND_RUN = $previousExtractAndRun
     }
 } else {
-    $imageRoot = Join-Path $stage "$AssetName-bundle"
+    $imageRoot = Join-Path $stage "$AssetName-$Format-bundle"
     $bundle = Join-Path $imageRoot "$AppName.app"
     $contents = Join-Path $bundle 'Contents'
     $bin = (New-Item -ItemType Directory -Path (Join-Path $contents 'MacOS') -Force).FullName
@@ -72,7 +74,7 @@ Terminal=false
     if ($LASTEXITCODE -ne 0) { throw 'Could not set macOS executable permissions.' }
 
     $resources = (New-Item -ItemType Directory -Path (Join-Path $contents 'Resources') -Force).FullName
-    $iconSet = (New-Item -ItemType Directory -Path (Join-Path $stage "$AssetName.iconset")).FullName
+    $iconSet = (New-Item -ItemType Directory -Path (Join-Path $stage "$AssetName-$Format.iconset")).FullName
     foreach ($size in 16, 32, 128, 256, 512) {
         foreach ($scale in 1, 2) {
             $pixels = $size * $scale
@@ -96,8 +98,8 @@ Terminal=false
 <dict>
     <key>CFBundleExecutable</key><string>$ExecutableName</string>
     <key>CFBundleIdentifier</key><string>io.github.nxfileviewer.$($AppName.ToLowerInvariant()).avalonia</string>
-    <key>CFBundleName</key><string>$displayName</string>
-    <key>CFBundleDisplayName</key><string>$displayName</string>
+    <key>CFBundleName</key><string>$([Security.SecurityElement]::Escape($displayName))</string>
+    <key>CFBundleDisplayName</key><string>$([Security.SecurityElement]::Escape($displayName))</string>
     <key>CFBundleIconFile</key><string>AppIcon.icns</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>$bundleVersion</string>
@@ -106,6 +108,11 @@ Terminal=false
 </plist>
 "@
     [IO.File]::WriteAllText((Join-Path $contents 'Info.plist'), $plist, $utf8)
+    if ($Format -eq 'App' -and $AppBundle) {
+        $destination = Join-Path $OutputDirectory ([IO.Path]::GetFileName($bundle))
+        Move-Item -LiteralPath $bundle -Destination $destination -Force
+        return $destination
+    }
     if ($Format -eq 'App') {
         $asset = Join-Path $stage "$AssetName.app.zip"
         & /usr/bin/ditto -c -k --keepParent $bundle $asset
