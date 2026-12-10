@@ -181,6 +181,9 @@ public class LocalizationKeys_EN : LocalizationKeysBase, ILocalizationKeys
     public string Keys_IncomingValidation => "Incoming file:";
     public string Keys_ReplaceDownloaded => "Use the downloaded keys and replace the existing file?";
     public string Keys_SaveTicketKeys => "Save missing ticket keys to title.keys";
+    public string Keys_ImportTitleKeys => "Import missing title keys";
+    public string Keys_ImportTitleKeysNoTarget => "No active title.keys found. Select a destination file and save the settings.";
+    public string Keys_ImportTitleKeysResult => "Added: {0} · Invalid lines skipped: {1}";
     public string Keys_TicketConflict => "Ticket key conflict for {0} in {1}: existing entry preserved.";
     public string Keys_TicketSaved => "Ticket key for {0} saved to {1}.";
     public string Tinfoil_StabilityHint => "Tinfoil may be temporarily unavailable or unstable. If requests fail, try again later or select another source.";

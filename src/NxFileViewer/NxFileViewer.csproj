@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <Version>4.2.1-beta2</Version>
+    <Version>4.2.1-beta3</Version>
     <ExplorerPackageVersion>1.0.5.0</ExplorerPackageVersion>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>

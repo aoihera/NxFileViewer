@@ -50,7 +50,7 @@ public partial class MainWindow
 
     private async void CopyKeysToProfile(object? sender, RoutedEventArgs e)
     {
-        if (_keyDownloadCancellation != null || sender is not Button button || !button.IsEnabled) return;
+        if (_workspaceJobs.Count > 0 || sender is not Button button || !button.IsEnabled) return;
         using var workspaceJob = LockWorkspace(SettingsTab);
         button.IsEnabled = false;
         KeyDownloadStatus.IsVisible = true;
@@ -96,7 +96,7 @@ public partial class MainWindow
 
     private async void DownloadKeyFiles(object? sender, RoutedEventArgs e)
     {
-        if (_keyDownloadCancellation != null) return;
+        if (_workspaceJobs.Count > 0) return;
         using var workspaceJob = LockWorkspace(SettingsTab);
         using var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(4));
         _keyDownloadCancellation = cancellation;
@@ -108,10 +108,16 @@ public partial class MainWindow
             var host = KeysDownloadHost.Text ?? "";
             var prod = KeyDownloads.Destination(SettingsKeysPath.Text, Path.Combine(ViewerDataDirectory.Root, "prod.keys"));
             var title = KeyDownloads.Destination(TitleKeysPath.Text, Path.Combine(ViewerDataDirectory.Root, "title.keys"));
-            if (string.Equals(prod, title, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+            var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            if (string.Equals(prod, title, comparison))
                 throw new ArgumentException(KeyValidationMessage(
                     "prod.keys und title.keys benötigen unterschiedliche Zielpfade.",
                     "prod.keys and title.keys require different destination paths."));
+            if (string.Equals(prod, SharedKeyFiles.BackupPath(title), comparison) ||
+                string.Equals(title, SharedKeyFiles.BackupPath(prod), comparison))
+                throw new ArgumentException(KeyValidationMessage(
+                    "Der Zielpfad einer Schlüsseldatei entspricht dem Sicherungspfad der anderen Datei.",
+                    "One key file's destination matches the other file's backup path."));
             var prodUrl = KeyDownloads.ResolveUrl(ProdKeysDownloadUrl.Text?.Trim() ?? "", host);
             var titleUrl = KeyDownloads.ResolveUrl(TitleKeysDownloadUrl.Text?.Trim() ?? "", host);
             var downloader = new HttpDownloader();
@@ -177,6 +183,54 @@ public partial class MainWindow
         var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = "title.keys", FileTypeFilter = new[] { FilePickerFileTypes.All } });
         if (files.FirstOrDefault()?.TryGetLocalPath() is { } path) { TitleKeysPath.Text = path; ValidateKeys(sender, e); }
     }
+
+    private async void ImportTitleKeys(object? sender, RoutedEventArgs e)
+    {
+        if (_workspaceJobs.Count > 0 || sender is not Button button) return;
+        button.IsEnabled = false;
+        try
+        {
+            var destination = ResolveKeyFile(_preferences.TitleKeysPath, "title.keys");
+            if (destination == null)
+            {
+                KeyDownloadStatus.IsVisible = true;
+                KeyDownloadStatus.Classes.Add("key-invalid");
+                KeyDownloadStatus.Text = _text.Keys_ImportTitleKeysNoTarget;
+                return;
+            }
+
+            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = _text.Keys_ImportTitleKeys,
+                FileTypeFilter = [new FilePickerFileType("*.keys") { Patterns = ["*.keys"] }, FilePickerFileTypes.All]
+            });
+            if (_closed || files.Count == 0 || _workspaceJobs.Count > 0) return;
+            using var workspaceJob = LockWorkspace(SettingsTab);
+            await using var source = await files[0].OpenReadAsync();
+            using var reader = new StreamReader(source);
+            var result = await Task.Run(() => TicketKeyStore.ImportMissing(reader, destination));
+            if (_closed) return;
+            RefreshActiveKeyPaths();
+            ValidateKeys(sender, e);
+            RefreshHome();
+            KeyDownloadStatus.IsVisible = true;
+            KeyDownloadStatus.Classes.Remove("key-invalid");
+            KeyDownloadStatus.Text = string.Format(_text.Keys_ImportTitleKeysResult, result.Added, result.Invalid)
+                + Environment.NewLine + destination;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            if (_closed) return;
+            KeyDownloadStatus.IsVisible = true;
+            KeyDownloadStatus.Classes.Add("key-invalid");
+            KeyDownloadStatus.Text = error.Message;
+        }
+        finally
+        {
+            if (!_closed) button.IsEnabled = true;
+        }
+    }
+
     private void ValidateKeys(object? sender, RoutedEventArgs e)
     {
         ShowKeyLocations(ProdKeyLocations, KeyValidationText, SettingsKeysPath.Text, "prod.keys", KeyFileValidator.ValidateProdKeys);

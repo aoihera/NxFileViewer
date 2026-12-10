@@ -64,7 +64,10 @@ public static class KeyDownloads
             if (!await validate(temporary, destination).ConfigureAwait(false))
                 throw new OperationCanceledException("Key replacement declined.", token);
             token.ThrowIfCancellationRequested();
-            File.Move(temporary, destination, overwrite: true);
+            if (File.Exists(destination))
+                SharedKeyFiles.ReplaceWithBackup(temporary, destination);
+            else
+                File.Move(temporary, destination);
         }
         finally
         {

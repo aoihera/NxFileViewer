@@ -859,7 +859,10 @@
                         <CheckBox x:Name="InjectTicketsSetting" Content="{Binding SettingsView_CheckBox_InjectTicketKeys}" Margin="0,0,16,0" />
                         <CheckBox x:Name="SaveTicketKeysSetting" Content="{Binding Keys_SaveTicketKeys}" IsEnabled="{Binding IsChecked, ElementName=InjectTicketsSetting}" />
                       </WrapPanel>
-                      <Button Content="{Binding MenuItem_ReloadKeys}" Click="ValidateKeys" />
+                      <WrapPanel>
+                        <Button Content="{Binding MenuItem_ReloadKeys}" Click="ValidateKeys" Margin="0,0,8,0" />
+                        <Button Content="{Binding Keys_ImportTitleKeys}" Click="ImportTitleKeys" />
+                      </WrapPanel>
                       <TextBlock x:Name="KeyDownloadStatus" TextWrapping="Wrap" IsVisible="False" />
                     </StackPanel>
                   </Border>

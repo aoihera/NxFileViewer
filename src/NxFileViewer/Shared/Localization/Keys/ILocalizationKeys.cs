@@ -174,6 +174,9 @@ public interface ILocalizationKeys : ILocalizationKeysBase
     string Keys_IncomingValidation { get; }
     string Keys_ReplaceDownloaded { get; }
     string Keys_SaveTicketKeys { get; }
+    string Keys_ImportTitleKeys { get; }
+    string Keys_ImportTitleKeysNoTarget { get; }
+    string Keys_ImportTitleKeysResult { get; }
     string Keys_TicketConflict { get; }
     string Keys_TicketSaved { get; }
     string Tinfoil_StabilityHint { get; }

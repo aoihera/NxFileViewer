@@ -63,8 +63,7 @@ public static partial class KeyFileValidator
             if (line.Length == 0)
                 continue;
 
-            var match = KeyValueRegex().Match(line);
-            if (!match.Success || match.Groups[1].Value.Length != 32 || match.Groups[2].Value.Length != 32)
+            if (!MatchTitleKey(line).Success)
                 invalidLines.Add(lineNumber);
             else
                 validEntries++;
@@ -103,7 +102,14 @@ public static partial class KeyFileValidator
         }
     }
 
-    private static string StripComment(string line)
+    internal static Match MatchTitleKey(string line)
+    {
+        var match = KeyValueRegex().Match(line);
+        return match.Success && match.Groups[1].Length == 32 && match.Groups[2].Length == 32
+            ? match : Match.Empty;
+    }
+
+    internal static string StripComment(string line)
     {
         var commentIndex = line.IndexOf('#');
         return commentIndex < 0 ? line : line[..commentIndex];

@@ -7,6 +7,11 @@ public static class SharedKeyFiles
 {
     public static string DirectoryPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".switch");
 
+    internal static string BackupPath(string destination) => destination + ".bak";
+
+    internal static void ReplaceWithBackup(string staged, string destination) =>
+        File.Replace(staged, destination, BackupPath(destination));
+
     public static bool Copy(string source, string destination, bool overwrite)
     {
         source = Path.GetFullPath(source);

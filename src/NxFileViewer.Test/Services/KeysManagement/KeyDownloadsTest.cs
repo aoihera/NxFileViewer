@@ -68,6 +68,8 @@ public sealed class KeyDownloadsTest : IDisposable
     {
         var destination = Path.Combine(_root, "prod.keys");
         File.WriteAllText(destination, "previous synthetic keys");
+        var backup = destination + ".bak";
+        File.WriteAllText(backup, "older synthetic keys");
         using var cancellation = new CancellationTokenSource();
         var downloader = new FakeDownloader((path, _) =>
         {
@@ -80,7 +82,8 @@ public sealed class KeyDownloadsTest : IDisposable
         else
             await Assert.ThrowsAsync<IOException>(() => KeyDownloads.DownloadAsync(downloader, "ftp://example.test/prod.keys", destination, cancellation.Token));
         Assert.Equal("previous synthetic keys", File.ReadAllText(destination));
-        Assert.Single(Directory.GetFiles(_root));
+        Assert.Equal("older synthetic keys", File.ReadAllText(backup));
+        Assert.Equal(2, Directory.GetFiles(_root).Length);
     }
 
     [Theory]
@@ -90,6 +93,8 @@ public sealed class KeyDownloadsTest : IDisposable
     {
         var destination = Path.Combine(_root, "prod.keys");
         File.WriteAllText(destination, "previous synthetic keys");
+        var backup = destination + ".bak";
+        File.WriteAllText(backup, "older synthetic keys");
         var called = false;
         var operation = KeyDownloads.DownloadAsync(new FakeDownloader((path, _) => File.WriteAllText(path, "incoming synthetic keys")),
             "ftp://example.test/prod.keys", destination, TestContext.Current.CancellationToken, (source, target) =>
@@ -103,7 +108,8 @@ public sealed class KeyDownloadsTest : IDisposable
         else await Assert.ThrowsAnyAsync<OperationCanceledException>(() => operation);
         Assert.True(called);
         Assert.Equal(approve ? "incoming synthetic keys" : "previous synthetic keys", File.ReadAllText(destination));
-        Assert.Single(Directory.GetFiles(_root));
+        Assert.Equal(approve ? "previous synthetic keys" : "older synthetic keys", File.ReadAllText(backup));
+        Assert.Equal(2, Directory.GetFiles(_root).Length);
     }
 
     [Fact]

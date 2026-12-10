@@ -8,6 +8,24 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [4.2.1-beta3] - 2026-12-10
+
+### Added
+
+- Show NCA signature and integrity results for the selected base game, update, or DLC in single-file and batch verification. The File section continues to show the overall package results. [Issue #88](https://github.com/sandmaennchen5/fork_NxFileViewer/issues/88)
+- Import missing entries from a local title key file into the active title key file. Preserve existing entries and report how many entries were added or skipped as invalid.
+
+### Changed
+
+- Show the content type, Title ID, and title name in both content selectors. In the single-file Content tree, list the titles associated with each NCA or NCZ, including shared files.
+- Show individual verification results in expanded batch rows and separate content rows such as `:1` and `:2`. Use the same status colors as the overview and synchronize the expanded table selection with the file and content shown in the batch overview.
+
+### Fixed
+
+- In single-file and batch overviews, select the first language with a title or publisher. Fall back to another readable `icon_*.dat` from the same content when the selected language has no readable icon, including when all text fields are empty. [Issue #89](https://github.com/sandmaennchen5/fork_NxFileViewer/issues/89)
+- Launch the NXPress interface with access to the configured production keys when available.
+- Back up existing key files before replacing them during downloads and reject destinations that overlap with another key file or its backup path.
+
 ## [4.2.1-beta2] - 2026-12-10
 
 ### Added

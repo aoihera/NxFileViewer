@@ -34,6 +34,36 @@ public sealed class TicketKeyStoreTest : IDisposable
         Assert.Single(Directory.GetFiles(_root));
     }
     [Fact]
+    public void ImportAddsOnlyMissingValidRightsIdsAndCanBeRepeated()
+    {
+        Directory.CreateDirectory(_root);
+        var path = Path.Combine(_root, "title.keys");
+        var existingId = new string('a', 32);
+        var newId = new string('b', 32);
+        var original = $"# existing\r\n{existingId} = {Key}";
+        File.WriteAllText(path, original);
+        var incoming = $"# incoming\n{existingId.ToUpperInvariant()} = {newId}\n"
+            + $"{newId.ToUpperInvariant()} = {Key} # valid\n{newId} = {newId}\n{Id} = invalid\n";
+
+        using var source = new StringReader(incoming);
+        Assert.Equal((1, 1), TicketKeyStore.ImportMissing(source, path));
+        var expected = original + $"\r\n{newId} = {Key}\r\n";
+        Assert.Equal(expected, File.ReadAllText(path));
+        var backup = path + ".bak";
+        Assert.Equal(original, File.ReadAllText(backup));
+
+        using var retry = new StringReader(incoming);
+        Assert.Equal((0, 1), TicketKeyStore.ImportMissing(retry, path));
+        Assert.Equal(expected, File.ReadAllText(path));
+        Assert.Equal(original, File.ReadAllText(backup));
+
+        using var next = new StringReader($"{Id} = {Key}");
+        Assert.Equal((1, 0), TicketKeyStore.ImportMissing(next, path));
+        Assert.Equal(expected, File.ReadAllText(backup));
+        Assert.Equal(2, Directory.GetFiles(_root).Length);
+    }
+
+    [Fact]
     public void DisabledByDefaultAndRejectsMalformedKeyWithoutWriting()
     {
         Assert.False(new AppSettings().SaveTicketKeys);

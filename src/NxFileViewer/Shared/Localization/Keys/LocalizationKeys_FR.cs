@@ -181,6 +181,9 @@ public class LocalizationKeys_FR : LocalizationKeysBase, ILocalizationKeys
     public string Keys_IncomingValidation => "Nouveau fichier :";
     public string Keys_ReplaceDownloaded => "Utiliser les clés téléchargées et remplacer le fichier existant ?";
     public string Keys_SaveTicketKeys => "Enregistrer les clés de ticket manquantes dans title.keys";
+    public string Keys_ImportTitleKeys => "Importer les clés de titre manquantes";
+    public string Keys_ImportTitleKeysNoTarget => "Aucun fichier title.keys actif trouvé. Sélectionnez un fichier de destination et enregistrez les paramètres.";
+    public string Keys_ImportTitleKeysResult => "Ajoutées : {0} · Lignes invalides ignorées : {1}";
     public string Keys_TicketConflict => "Conflit de clé de ticket pour {0} dans {1} : entrée existante conservée.";
     public string Keys_TicketSaved => "Clé de ticket pour {0} enregistrée dans {1}.";
     public string Tinfoil_StabilityHint => "Tinfoil peut être temporairement indisponible ou instable. En cas d echec, réessayez plus tard ou choisissez une autre source.";
