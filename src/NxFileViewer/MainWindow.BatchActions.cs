@@ -80,8 +80,7 @@ public partial class MainWindow
         foreach (var property in typeof(BatchRow).GetProperties().Where(property => property.PropertyType == typeof(string) && !property.CanWrite))
             if (property.GetValue(row) is string value) metadata[property.Name] = value;
         var content = row.ContentOverride ?? row.Package?.Titles.FirstOrDefault();
-        var languages = row.StoredLanguages ?? (row.Package?.Homebrew is { } homebrew
-            ? GetHomebrewLanguages(homebrew) : GetOverviewLanguages(content));
+        var languages = row.StoredLanguages ?? GetBatchOverviewLanguages(row, content);
         return row with
         {
             StoredMetadata = metadata, StoredSize = row.Package?.Size ?? row.StoredSize,

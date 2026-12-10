@@ -303,6 +303,21 @@
                       </StackPanel>
                     </StackPanel>
                   </Border>
+                  <Border x:Name="OverviewContentVerification" Classes="overview-group" IsVisible="False">
+                    <StackPanel Spacing="4">
+                      <TextBlock Text="{Binding SelectedContentVerification}" FontWeight="Bold" />
+                      <Grid ColumnDefinitions="*,*" ColumnSpacing="4">
+                        <StackPanel>
+                          <TextBlock Classes="overview-label" Text="{Binding Signature_Title}" ToolTip.Tip="{Binding ToolTip_NcaSignature}" />
+                          <TextBox Classes="overview-value" x:Name="OverviewContentSignature" IsReadOnly="True" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1">
+                          <TextBlock Classes="overview-label" Text="{Binding Title_FileInfo_Integrity}" ToolTip.Tip="{Binding ToolTip_NcasIntegrity}" />
+                          <TextBox Classes="overview-value" x:Name="OverviewContentIntegrity" IsReadOnly="True" />
+                        </StackPanel>
+                      </Grid>
+                    </StackPanel>
+                  </Border>
                   <Border x:Name="OverviewPackageFields" Classes="overview-group">
                     <StackPanel>
                       <TextBlock Text="{Binding CnmtOverview_Title}" FontWeight="Bold" Margin="0,0,0,4" />

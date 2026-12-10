@@ -170,8 +170,11 @@
 <Style Selector="Border.help-tip"><Setter Property="Width" Value="16"/><Setter Property="Height" Value="16"/><Setter Property="CornerRadius" Value="8"/><Setter Property="Margin" Value="6,0,0,0"/><Setter Property="Background" Value="{DynamicResource Control.Static.Border}"/></Style>
 <Style Selector="TextBlock.key-valid"><Setter Property="Foreground" Value="{DynamicResource FontBrush.Success}"/></Style>
 <Style Selector="TextBox.overview-success"><Setter Property="Foreground" Value="{DynamicResource FontBrush.Success}"/></Style>
+<Style Selector="TextBlock.overview-success"><Setter Property="Foreground" Value="{DynamicResource FontBrush.Success}"/></Style>
 <Style Selector="TextBox.overview-warning"><Setter Property="Foreground" Value="{DynamicResource FontBrush.Warning}"/></Style>
+<Style Selector="TextBlock.overview-warning"><Setter Property="Foreground" Value="{DynamicResource FontBrush.Warning}"/></Style>
 <Style Selector="TextBox.overview-error"><Setter Property="Foreground" Value="{DynamicResource FontBrush.Error}"/></Style>
+<Style Selector="TextBlock.overview-error"><Setter Property="Foreground" Value="{DynamicResource FontBrush.Error}"/></Style>
 <Style Selector="TextBlock.key-warning"><Setter Property="Foreground" Value="{DynamicResource FontBrush.Warning}"/></Style>
 <Style Selector="TextBlock.key-invalid"><Setter Property="Foreground" Value="{DynamicResource FontBrush.Error}"/></Style>
 <Style Selector="ToolTip"><Setter Property="MaxWidth" Value="620"/><Setter Property="ContentTemplate"><DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap" MaxWidth="580"/></DataTemplate></Setter></Style>

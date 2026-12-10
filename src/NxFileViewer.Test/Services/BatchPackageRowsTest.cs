@@ -51,10 +51,25 @@ public sealed class BatchPackageRowsTest
         {
             Assert.Equal(container.Path, row.Path);
             Assert.Equal(container.Size, row.Size);
-            Assert.Equal(container.Integrity, row.Integrity);
+            Assert.Equal(Emignatik.NxFileViewer.Localization.LocalizationManager.Instance.Current.Keys.NcasIntegrity_Unchecked, row.Integrity);
             Assert.False(row.ShowPackageDetails);
         });
         Assert.Same(container, Assert.Single(MainWindow.ExpandedBatchRows([container], false)));
+    }
+
+    [Fact]
+    public void SeparateRowsUseTheirOwnVerificationResults()
+    {
+        var container = CreateContainer() with { Signature = "Passed", Integrity = "Original" };
+        var parts = container.PackageDetails.ToArray();
+        parts[0] = parts[0] with { ContentSignature = "Failed", ContentIntegrity = "Modified" };
+        parts[1] = parts[1] with { ContentSignature = "Passed", ContentIntegrity = "Original" };
+        container = container with { StoredParts = parts };
+
+        var rows = MainWindow.ExpandedBatchRows([container], true).ToArray();
+        Assert.Equal(("Failed", "Modified"), (rows[0].Signature, rows[0].Integrity));
+        Assert.Equal(("Passed", "Original"), (rows[1].Signature, rows[1].Integrity));
+        Assert.Equal("Original", container.Integrity);
     }
 
     [Fact]

@@ -1,6 +1,6 @@
 using System;
 using System.ComponentModel;
-using System.Diagnostics;
+
 using System.IO;
 using System.Linq;
 using Avalonia.Controls;
@@ -90,7 +90,7 @@ public partial class MainWindow
                     switch (plugin)
                     {
                         case "NXPress":
-                            Process.Start(PluginGuiLauncher.CreateStartInfo(path, nand: false))?.Dispose();
+                            PluginGuiLauncher.OpenNxPress(path, keys);
                             break;
                         case "NSZ":
                             PluginGuiLauncher.Open(path, false, keys);

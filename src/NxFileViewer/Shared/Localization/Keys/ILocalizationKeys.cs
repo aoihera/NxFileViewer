@@ -681,6 +681,8 @@ public interface ILocalizationKeys : ILocalizationKeysBase
     string FileInfo_Title { get; }
     string Title_FileInfo_FileType { get; }
     string Title_FileInfo_Compression { get; }
+    string SelectedContentVerification { get; }
+    string PackageIntegrity { get; }
     string Title_FileInfo_Integrity { get; }
     string ToolTip_NcasIntegrity { get; }
 

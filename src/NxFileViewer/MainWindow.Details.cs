@@ -14,14 +14,18 @@ public partial class MainWindow
     private Bitmap? _batchIcon;
     private (string Path, string DisplayPath, int PartNumber)? _batchDetailSource;
     private int _batchContentIndex;
+    private ComboBox? _batchContentChoice;
     private void BatchSelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
         if (!ReferenceEquals(e.Source, BatchResults)) return;
 
+        _batchContentChoice = null;
         BatchDetails.Children.Clear();
         _batchIcon?.Dispose();
         _batchIcon = null;
         var selected = BatchResults.SelectedItem as BatchRow;
+        foreach (var (grid, parent) in _batchPackageTables.ToArray())
+            if (!ReferenceEquals(parent, selected)) grid.SelectedItem = null;
         var page = selected?.FirmwareArchiveType != null ? FirmwareTab
             : selected?.Nand != null ? BatchNandTab : selected != null ? BatchOverviewTab : null;
         if (page != null) page.IsVisible = true;
@@ -64,9 +68,12 @@ public partial class MainWindow
         var missingKeys = row.MissingKeys.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         if (CreateMissingKeysWarning(missingKeys) is { } warning)
             BatchDetails.Children.Add(new ContentControl { ContentTemplate = OverviewMissingKeys.ContentTemplate, Content = warning });
+        var file = row.PartNumber == 0 ? row : _batchRows.FirstOrDefault(parent =>
+            parent.Path == row.Path && parent.DisplayPath == row.DisplayPath);
         AddBatchOverviewGroup(BatchDetails, _text.FileInfo_Title, 4,
             (_text.Title_FileInfo_FileType, row.ContainerType), (_text.PackageStructure_Title, row.Structure),
-            (_text.Signature_Title, row.Signature), (_text.Title_FileInfo_Integrity, row.Integrity),
+            (_text.Signature_Title, file?.Signature ?? _text.Signature_Unchecked),
+            (_text.Title_FileInfo_Integrity, file?.Integrity ?? _text.NcasIntegrity_Unchecked),
             (_text.FileInfo_FileSize, row.Size), (_text.Title_FileInfo_Compression, row.Compression),
             (_text.FileInfo_CompressionRatio, row.CompressionRatio));
         if (!string.IsNullOrWhiteSpace(row.SystemUpdateVersion) && row.SystemUpdateVersion != "—")
@@ -77,6 +84,7 @@ public partial class MainWindow
         {
             var options = row.PackageDetails.Select(part => new BatchContentOption(part)).ToArray();
             var choice = new ComboBox { ItemsSource = options };
+            _batchContentChoice = choice;
             var tip = string.Format(_text.MultiContentPackageToolTip, row.ContainerType);
             ToolTip.SetTip(choice, tip);
             choice.MinWidth = 120;
@@ -95,6 +103,7 @@ public partial class MainWindow
                 {
                     _batchContentIndex = choice.SelectedIndex;
                     ShowBatchContent(metadataHost, option.Row);
+                    SelectBatchPackageTablePart(row, option.Row.PartNumber);
                 }
             };
             choice.SelectedIndex = Math.Clamp(_batchContentIndex, 0, options.Length - 1);
@@ -108,10 +117,7 @@ public partial class MainWindow
 
     private sealed record BatchContentOption(BatchRow Row)
     {
-        public override string ToString()
-        {
-            return $"{Row.PartNumber}. {Row.ContentType} · {Row.TitleId} · {Row.Title}";
-        }
+        public override string ToString() => FormatContentLabel(Row.PartNumber, Row.ContentType, Row.TitleId, Row.Title);
     }
 
     private void ShowBatchContent(StackPanel host, BatchRow row)
@@ -141,6 +147,11 @@ public partial class MainWindow
             }
             return;
         }
+        if (row.PartNumber > 0)
+            AddBatchOverviewGroup(host, _text.SelectedContentVerification, 2,
+                (_text.Signature_Title, row.ContentSignature ?? _text.Signature_Unchecked),
+                (_text.Title_FileInfo_Integrity, row.ContentIntegrity ?? _text.NcasIntegrity_Unchecked));
+
         var package = AddBatchOverviewGroup(host, _text.CnmtOverview_Title, 2,
             (_text.CnmtOverview_ContentType, row.ContentType), (_text.CnmtOverview_TitleId, row.TitleId),
             (_text.CnmtOverview_TitleVersion, row.Version), (_text.CnmtOverview_MinimumSystemVersion, row.MinimumSystemVersion),
@@ -161,10 +172,11 @@ public partial class MainWindow
             (_text.Security_Level, security), (_text.Security_FileSystemPermissions, row.Permissions),
             (_text.Security_AcidSignature, row.AcidSignature));
 
-        var languages = row.StoredLanguages ?? GetOverviewLanguages(content);
+        var entries = row.StoredLanguages ?? GetBatchOverviewLanguages(row, content);
+        var languages = entries.Where(entry => !entry.IsFallbackArtwork).ToArray();
         var presentation = AddBatchOverviewGroup(host, _text.Presentation_Title, 1,
             (_text.DisplayVersion, row.DisplayVersion));
-        if (languages.Length > 0)
+        if (entries.Length > 0)
         {
             var languageList = new ListBox { ItemsSource = languages, MinWidth = 105 };
             var title = CreateOverviewField(_text.AppTitle, "—");
@@ -174,30 +186,29 @@ public partial class MainWindow
             var columns = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 6 };
             Grid.SetColumn(metadata, 1);
             var languagePanel = new StackPanel { Children =
-                { OverviewLabel(_text.AvailableLanguages, _text.ToolTip_AvailableLanguages), languageList } };
+                { OverviewLabel(_text.AvailableLanguages, _text.ToolTip_AvailableLanguages), languageList },
+                IsVisible = languages.Length > 0 };
             columns.Children.Add(languagePanel);
             columns.Children.Add(metadata);
             presentation.Children.Add(columns);
-            languageList.SelectionChanged += (_, _) =>
+            void ShowLanguage(OverviewLanguage? selected)
             {
-                var selected = languageList.SelectedItem as OverviewLanguage;
-                ((TextBox)title.Children[1]).Text = selected?.AppName ?? "—";
-                ((TextBox)publisher.Children[1]).Text = selected?.Publisher ?? "—";
+                ((TextBox)title.Children[1]).Text = selected?.AppName ?? (languages.Length == 0 ? "" : "—");
+                ((TextBox)publisher.Children[1]).Text = selected?.Publisher ?? (languages.Length == 0 ? "" : "—");
                 cover.Source = null;
-                cover.IsVisible = false;
                 _batchIcon?.Dispose();
-                _batchIcon = null;
-                if (ReadBatchArtwork(selected) is not { Length: > 0 } bytes) return;
-                try
-                {
-                    using var stream = new MemoryStream(bytes);
-                    _batchIcon = new Bitmap(stream);
-                    cover.Source = _batchIcon;
-                    cover.IsVisible = true;
-                }
-                catch (ArgumentException) { }
-            };
-            languageList.SelectedIndex = 0;
+                _batchIcon = DecodeOverviewIcon(ReadBatchArtwork(selected));
+                if (_batchIcon == null)
+                    _batchIcon = entries.Where(entry => !ReferenceEquals(entry, selected))
+                        .Select(entry => DecodeOverviewIcon(ReadBatchArtwork(entry)))
+                        .FirstOrDefault(icon => icon != null);
+                cover.Source = _batchIcon;
+                cover.IsVisible = _batchIcon != null;
+            }
+
+            languageList.SelectionChanged += (_, _) => ShowLanguage(languageList.SelectedItem as OverviewLanguage);
+            languageList.SelectedIndex = PreferredLanguageIndex(languages);
+            if (languages.Length == 0) ShowLanguage(null);
         }
         if (!string.IsNullOrWhiteSpace(row.Error))
             host.Children.Add(CreateOverviewField(_text.BatchIntegrity_Error, row.Error));
@@ -224,25 +235,31 @@ public partial class MainWindow
             name == _text.Security_AcidSignature ? _text.ToolTip_AcidSignature : null;
         var text = new TextBox { Text = value, IsReadOnly = true };
         text.Classes.Add("overview-value");
-        if (name == _text.Title_FileInfo_Integrity) ApplyIntegrityColor(text);
+        if (name == _text.Title_FileInfo_Integrity || name == _text.Signature_Title) ApplyIntegrityColor(text);
         if (name == _text.Security_Level) ApplySecurityColor(text);
         return new StackPanel { Margin = new global::Avalonia.Thickness(2, 0, 2, 2), Children = { OverviewLabel(name, tip), text } };
     }
 
-    private static void SetOverviewColor(TextBox field, bool success, bool warning, bool error)
+    private static void SetOverviewColor(Control field, bool success, bool warning, bool error)
     {
         field.Classes.Set("overview-success", success);
         field.Classes.Set("overview-warning", warning);
         field.Classes.Set("overview-error", error);
     }
 
-    private void ApplyIntegrityColor(TextBox field) => SetOverviewColor(field,
-        field.Text == _text.NcasIntegrity_Original || field.Text == _text.Signature_Passed,
-        field.Text == _text.NcasIntegrity_Incomplete || field.Text == _text.NcasIntegrity_Modified,
-        field.Text == _text.NcasIntegrity_Error || field.Text == _text.NcasIntegrity_Corrupted);
+    private void ApplyIntegrityColor(TextBox field) => ApplyIntegrityColor(field, field.Text);
 
-    private void ApplySecurityColor(TextBox field) => SetOverviewColor(field,
-        field.Text == _text.Security_Safe, field.Text == _text.Security_Unsafe, field.Text == _text.Security_Dangerous);
+    private void ApplyIntegrityColor(Control field, string? value) => SetOverviewColor(field,
+        value == _text.NcasIntegrity_Original || value == _text.Signature_Passed,
+        value == _text.NcasIntegrity_Incomplete || value == _text.NcasIntegrity_Modified,
+        value == _text.NcasIntegrity_Error || value == _text.NcasIntegrity_Corrupted || value == _text.Signature_NotPassed);
+
+    private void ApplySecurityColor(TextBox field) => ApplySecurityColor(field, field.Text);
+
+    private void ApplySecurityColor(Control field, string? value) => SetOverviewColor(field,
+        value == _text.Security_Safe || value == "Safe",
+        value == _text.Security_Unsafe || value == "Unsafe",
+        value == _text.Security_Dangerous || value == "Dangerous");
 
     private static Control OverviewLabel(string name, string? tip)
     {

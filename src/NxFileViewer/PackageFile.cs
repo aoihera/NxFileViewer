@@ -298,7 +298,7 @@ internal sealed record PackageFile(string Path, string Type, long Size, IReadOnl
             var plain = File.Exists(System.IO.Path.Combine(path, ".nxfileviewer-mtp")) && !physicalPaths.Any(Nax0Contents.IsNax0);
             using var fs = Nax0Contents.OpenFileSystem(path, keys, chunkSizes.FirstOrDefault(0xffff0000L), plain);
 
-            IEnumerable<LibHac.Tools.Ncm.Cnmt> ReadMetadata()
+            IEnumerable<(LibHac.Tools.Ncm.Cnmt Cnmt, string EntryName)> ReadMetadata()
             {
                 foreach (var entry in entries)
                 {
@@ -311,7 +311,7 @@ internal sealed record PackageFile(string Path, string Type, long Size, IReadOnl
                         else errors.Add(error.Message);
                         continue;
                     }
-                    foreach (var content in contents) yield return content;
+                    foreach (var content in contents) yield return (content, entry.Name);
                 }
             }
 

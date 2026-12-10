@@ -54,6 +54,8 @@ public class Content
     public TitleVersion MinimumApplicationVersion => _cnmt.MinimumApplicationVersion;
 
     public NacpData? NacpData { get; set; }
+    internal string? MetadataEntryName { get; init; }
+    internal List<byte[]> Icons { get; } = new();
 
     public TitleVersion Version => _cnmt.TitleVersion;
 
@@ -83,14 +85,10 @@ public class NacpData
         for (var i = 0; i < 16; i++)
         {
 
-            if ((applicationControlProperty.SupportedLanguageFlag & mask) == mask)
-            {
-                titles[i] = new Title(applicationControlProperty.Title[i]);
-            }
-            else
-            {
-                titles[i] = null;
-            }
+            var title = new Title(applicationControlProperty.Title[i]);
+            if ((applicationControlProperty.SupportedLanguageFlag & mask) == mask ||
+                !string.IsNullOrWhiteSpace(title.Name) || !string.IsNullOrWhiteSpace(title.Publisher))
+                titles[i] = title;
 
             mask <<= 1;
         }

@@ -17,17 +17,32 @@ namespace NxFileViewer.Avalonia;
 public partial class MainWindow
 {
     internal sealed record OverviewLanguage(string Name, string AppName, string Publisher, byte[]? Icon,
-        Emignatik.NxFileViewer.Services.Integrity.BatchIconReference? IconReference = null)
+        Emignatik.NxFileViewer.Services.Integrity.BatchIconReference? IconReference = null,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+        bool IsFallbackArtwork = false)
     {
         public override string ToString() => Name;
     }
 
     private Bitmap? _overviewBitmap;
     private PackageFile? _overviewPackage;
-    private sealed record OverviewPackageOption(int Number, Content Content)
+    private Content? _overviewContent;
+    private sealed record OverviewPackageOption(Content Content, string Label)
     {
-        public override string ToString() => $"{Number} {Content.Type}";
+        public override string ToString() => Label;
     }
+
+    private static OverviewPackageOption[] GetOverviewPackageOptions(PackageFile package) =>
+        package.Titles.Select((content, index) => new OverviewPackageOption(content,
+            FormatContentLabel(index + 1,
+                Emignatik.NxFileViewer.Services.Integrity.BatchContentMetadata.Types([content.Type]),
+                content.TitleId, GetContentTitle(content) ?? "—"))).ToArray();
+
+    private static string? GetContentTitle(Content content) =>
+        content.NacpData?.Titles.FirstOrDefault(title => !string.IsNullOrWhiteSpace(title?.Name))?.Name;
+
+    private static string FormatContentLabel(int number, string type, string titleId, string title) =>
+        $"{number}. {type} · {titleId} · {title}";
 
     private void UpdateOverview(PackageFile package)
     {
@@ -46,9 +61,10 @@ public partial class MainWindow
         OverviewRatio.Text = package.UncompressedSize is > 0 and var original
             ? $"{(double)package.Size / original:P1} ({original.ToFileSize()})" : "—";
         OverviewSignature.Text = _text.Signature_Unchecked;
+        ApplyIntegrityColor(OverviewSignature);
         OverviewIntegrity.Text = _text.NcasIntegrity_Unchecked;
         ApplyIntegrityColor(OverviewIntegrity);
-        OverviewPackageChoice.ItemsSource = package.Titles.Select((content, index) => new OverviewPackageOption(index + 1, content)).ToArray();
+        OverviewPackageChoice.ItemsSource = GetOverviewPackageOptions(package);
         OverviewMultiPackage.IsVisible = multiPackage;
         ToolTip.SetTip(OverviewMultiPackageTip, string.Format(_text.MultiContentPackageToolTip, OverviewType.Text));
         OverviewPackageChoice.SelectedIndex = package.Titles.Count > 0 ? 0 : -1;
@@ -67,12 +83,16 @@ public partial class MainWindow
         RefreshFilePackageActions();
     }
 
-    private void OverviewPackageSelected(object? sender, SelectionChangedEventArgs e) =>
+    private void OverviewPackageSelected(object? sender, SelectionChangedEventArgs e)
+    {
         SetOverviewContent((OverviewPackageChoice.SelectedItem as OverviewPackageOption)?.Content);
+    }
 
     private void SetOverviewContent(Content? content)
     {
         if (OverviewContentType == null) return;
+        _overviewContent = content;
+        UpdateSelectedContentVerification();
         OverviewContentType.Text = content?.Type.ToString() ?? "—";
         OverviewTitleId.Text = content?.TitleId ?? "—";
         var isSinglePackage = _overviewPackage?.Titles.Count == 1;
@@ -99,8 +119,16 @@ public partial class MainWindow
         OverviewDisplayVersion.Text = content?.NacpData?.DisplayVersion ?? "—";
         var languages = GetOverviewLanguages(content);
         OverviewLanguages.ItemsSource = languages;
-        OverviewLanguages.SelectedIndex = languages.Length > 0 ? 0 : -1;
-        SetOverviewLanguage(languages.FirstOrDefault());
+        OverviewLanguages.SelectedIndex = PreferredLanguageIndex(languages);
+        SetOverviewLanguage(OverviewLanguages.SelectedItem as OverviewLanguage);
+    }
+
+    private static int PreferredLanguageIndex(OverviewLanguage[] languages)
+    {
+        if (languages.Length == 0) return -1;
+        var index = Array.FindIndex(languages, language =>
+            !string.IsNullOrWhiteSpace(language.AppName) || !string.IsNullOrWhiteSpace(language.Publisher));
+        return Math.Max(0, index);
     }
 
     private OverviewLanguage[] GetHomebrewLanguages(Emignatik.NxFileViewer.Models.TreeItems.Impl.NroFileItem homebrew) =>
@@ -177,14 +205,32 @@ public partial class MainWindow
         OverviewIcon.Source = null;
         _overviewBitmap?.Dispose();
         _overviewBitmap = null;
-        if (language?.Icon is not { Length: > 0 } bytes) return;
+        if (TrySetOverviewIcon(language?.Icon) || _overviewContent == null) return;
+        foreach (var fallback in _overviewContent.Icons)
+        {
+            if (!ReferenceEquals(fallback, language?.Icon) && TrySetOverviewIcon(fallback)) break;
+        }
+    }
+
+    private bool TrySetOverviewIcon(byte[]? bytes)
+    {
+        _overviewBitmap = DecodeOverviewIcon(bytes);
+        OverviewIcon.Source = _overviewBitmap;
+        return _overviewBitmap != null;
+    }
+
+    private static Bitmap? DecodeOverviewIcon(byte[]? bytes)
+    {
+        if (bytes is not { Length: > 0 }) return null;
         try
         {
             using var stream = new MemoryStream(bytes);
-            _overviewBitmap = new Bitmap(stream);
-            OverviewIcon.Source = _overviewBitmap;
+            return new Bitmap(stream);
         }
-        catch (ArgumentException) { }
+        catch (Exception ex) when (ex is ArgumentException or IOException or InvalidOperationException)
+        {
+            return null;
+        }
     }
 
     private void ClearOverview()

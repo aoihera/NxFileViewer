@@ -46,12 +46,31 @@ public static class PluginGuiLauncher
         return info;
     }
 
-    public static void Open(string executable, bool nand, string? keysPath = null)
+    public static void Open(string executable, bool nand, string? keysPath = null) =>
+        OpenWithSession(session => CreateKeyedStartInfo(executable, nand, keysPath, session));
+
+    public static void OpenNxPress(string executable, string? keysPath) =>
+        OpenWithSession(session => CreateNxPressStartInfo(executable, keysPath, session));
+
+    internal static ProcessStartInfo CreateNxPressStartInfo(string executable, string? keysPath, string sessionDirectory)
+    {
+        var info = CreateStartInfo(executable, nand: false);
+        if (!File.Exists(keysPath)) return info;
+
+        // NXPress opens its GUI without arguments and looks for prod.keys in the working directory first.
+        Directory.CreateDirectory(sessionDirectory);
+        File.Copy(keysPath!, Path.Combine(sessionDirectory, "prod.keys"));
+        info.WorkingDirectory = sessionDirectory;
+        info.UseShellExecute = false;
+        return info;
+    }
+
+    private static void OpenWithSession(Func<string, ProcessStartInfo> createStartInfo)
     {
         var session = Path.Combine(Path.GetTempPath(), "NxFileViewer", "PluginGui", Guid.NewGuid().ToString("N"));
         try
         {
-            var process = Process.Start(CreateKeyedStartInfo(executable, nand, keysPath, session));
+            var process = Process.Start(createStartInfo(session));
             if (process == null) { Cleanup(session); return; }
             process.EnableRaisingEvents = true;
             process.Exited += (_, _) => { Cleanup(session); process.Dispose(); };

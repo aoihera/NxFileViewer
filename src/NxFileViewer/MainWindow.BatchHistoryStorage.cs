@@ -112,8 +112,7 @@ public partial class MainWindow
     private BatchRow StoreActiveBatchArtwork(BatchRow row)
     {
         var content = row.ContentOverride ?? row.Package?.Titles.FirstOrDefault();
-        var languages = row.StoredLanguages ?? (row.Package?.Homebrew is { } homebrew
-            ? GetHomebrewLanguages(homebrew) : GetOverviewLanguages(content));
+        var languages = row.StoredLanguages ?? GetBatchOverviewLanguages(row, content);
         if (languages.Any(language => language.Icon?.Length > 0))
         {
             _activeBatchLogos ??= new ActiveBatchLogoStore(BatchHistoryDirectory);
@@ -123,12 +122,31 @@ public partial class MainWindow
         }
 
         var parts = row.ShowPackageDetails ? row.PackageDetails.Select(StoreActiveBatchArtwork).ToArray() : null;
+        if (row.PartNumber > 0 && content != null && row.VerificationChecks is { } checks)
+        {
+            var (signature, integrity) = GetContentVerificationStatus(content, checks);
+            row = row with { ContentSignature = signature, ContentIntegrity = integrity };
+        }
         if (row.PartNumber == 0 && row.Package != null)
             foreach (var package in row.Package.Titles)
+            {
+                package.Icons.Clear();
                 if (package.NacpData is { } nacp)
                     foreach (var title in nacp.Titles)
                         if (title != null) title.Icon = null;
-        return row with { Path = PersistentBatchPath(row), StoredLanguages = languages, StoredParts = parts };
+            }
+        return row with { Path = PersistentBatchPath(row), StoredLanguages = languages, StoredParts = parts, VerificationChecks = null };
+    }
+
+    private OverviewLanguage[] GetBatchOverviewLanguages(BatchRow row,
+        Emignatik.NxFileViewer.FileLoading.QuickFileInfoLoading.Content? content)
+    {
+        if (row.Package?.Homebrew is { } homebrew) return GetHomebrewLanguages(homebrew);
+        var languages = GetOverviewLanguages(content);
+        if (content == null || content.Icons.Count == 0) return languages;
+        var assignedIcons = languages.Select(language => language.Icon).ToHashSet(ReferenceEqualityComparer.Instance);
+        return languages.Concat(content.Icons.Where(icon => !assignedIcons.Contains(icon)).Select(icon =>
+            new OverviewLanguage("", "", "", icon, IsFallbackArtwork: true))).ToArray();
     }
 
     private byte[]? ReadBatchArtwork(OverviewLanguage? language)

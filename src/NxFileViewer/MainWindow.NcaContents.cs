@@ -25,8 +25,16 @@ public partial class MainWindow
         public string? Member { get; } = member;
         public int Section { get; } = section;
         public string? InnerPath { get; } = innerPath;
-        public string DisplayName => Metadata?.GetValueOrDefault("ContentType") is { } type && Kind == ContentKind.Nca
-            ? $"{Name} ({type})" : Name;
+        public string? ContentOwners { get; init; }
+        public string DisplayName
+        {
+            get
+            {
+                var nameWithType = Metadata?.GetValueOrDefault("ContentType") is { } type && Kind == ContentKind.Nca
+                    ? $"{Name} ({type})" : Name;
+                return ContentOwners == null ? nameWithType : $"{nameWithType} · {ContentOwners}";
+            }
+        }
         public bool IsRoot { get; init; }
         private Dictionary<string, string>? _metadata;
         public Dictionary<string, string>? Metadata
@@ -95,10 +103,14 @@ public partial class MainWindow
         else
         {
             root.Metadata = new() { ["Format"] = package.Type, ["NumFiles"] = package.Entries.Count.ToString() };
+            var owners = package.IsMultiPackage
+                ? GetOverviewPackageOptions(package).Select(option => (option.Label, Matches: GetContentEntryMatcher(option.Content))).ToArray()
+                : [];
             foreach (var entry in package.Entries)
             {
+                var labels = string.Join(" / ", owners.Where(owner => owner.Matches(entry.Name)).Select(owner => owner.Label));
                 var child = new ContentNode(entry.Name, sdContents ? ContentKind.ArchiveFile : IsNcaName(entry.Name) ? ContentKind.Nca : ContentKind.PartitionFile,
-                    entry.Size, member: entry.Name);
+                    entry.Size, member: entry.Name) { ContentOwners = labels.Length == 0 ? null : labels };
                 if (child.Kind == ContentKind.Nca) child.AddPlaceholder();
                 root.Children.Add(child);
             }
@@ -231,6 +243,8 @@ public partial class MainWindow
             ContentKind.Directory or ContentKind.File => "DirectoryEntryEx",
             _ => "FileEntry"
         }) };
+        if (node.ContentOwners is { } owners)
+            rows.Add(new(_text.AvailableContents.TrimEnd(':'), owners));
         if (node.Metadata?.ContainsKey("Format") != true)
             rows.Add(new("Format", node.Kind is ContentKind.Directory or ContentKind.ArchiveDirectory
                 ? "" : Path.GetExtension(node.Name).TrimStart('.')));

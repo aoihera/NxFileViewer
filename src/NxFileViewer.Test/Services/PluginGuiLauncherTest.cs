@@ -54,6 +54,32 @@ public sealed class PluginGuiLauncherTest
     }
 
     [Fact]
+    public void NxPressGuiUsesSelectedKeysFromAnIsolatedWorkingDirectory()
+    {
+        var root = Directory.CreateTempSubdirectory("nxfv-nxpress-test-");
+        try
+        {
+            var executable = Path.Combine(root.FullName, "nxpress.exe");
+            var source = Path.Combine(root.FullName, "custom keys.txt");
+            var existing = Path.Combine(root.FullName, "prod.keys");
+            var session = Path.Combine(root.FullName, "session");
+            File.WriteAllText(source, "selected fixture");
+            File.WriteAllText(existing, "existing fixture");
+
+            var info = PluginGuiLauncher.CreateNxPressStartInfo(executable, source, session);
+
+            Assert.Empty(info.ArgumentList);
+            Assert.Equal(session, info.WorkingDirectory);
+            Assert.Equal("selected fixture", File.ReadAllText(Path.Combine(session, "prod.keys")));
+            Assert.Equal("existing fixture", File.ReadAllText(existing));
+
+            var withoutKeys = PluginGuiLauncher.CreateNxPressStartInfo(executable, null, session);
+            Assert.Equal(root.FullName, withoutKeys.WorkingDirectory);
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
+    [Fact]
     public void KronosReceivesSelectedKeysAndCleanupPreservesProducedFiles()
     {
         var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));

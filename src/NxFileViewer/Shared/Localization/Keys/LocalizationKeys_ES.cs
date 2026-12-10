@@ -723,6 +723,8 @@ public class LocalizationKeys_ES : LocalizationKeysBase, ILocalizationKeys
     public string FileInfo_Title => "Archivo";
     public string Title_FileInfo_FileType => "Tipo";
     public string Title_FileInfo_Compression => "Compresión";
+    public string SelectedContentVerification => "Verificación del contenido seleccionado";
+    public string PackageIntegrity => "Integridad del paquete";
     public string Title_FileInfo_Integrity => "Integridad";
     public string ToolTip_NcasIntegrity => $"""
                                            Una verificación de integridad consiste en verificar la integridad de cada NCA (o NCZ).

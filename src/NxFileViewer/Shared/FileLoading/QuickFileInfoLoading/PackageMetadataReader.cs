@@ -38,18 +38,18 @@ internal static class PackageMetadataReader
             partition.FindCnmtEntries().SelectMany(entry =>
             {
                 token.ThrowIfCancellationRequested();
-                return partition.LoadCnmts(entry, keySet);
+                return partition.LoadCnmts(entry, keySet).Select(cnmt => (cnmt, entry.Name));
             }), keySet, readDetails, missingKey, token);
     }
 
     internal static List<Content> ReadContents(IFileSystem partition, IReadOnlyList<DirectoryEntryEx> entries,
-        IEnumerable<LibHac.Tools.Ncm.Cnmt> metadata, KeySet keySet, bool readDetails, Action<MissingKeyException>? missingKey, CancellationToken token = default)
+        IEnumerable<(LibHac.Tools.Ncm.Cnmt Cnmt, string EntryName)> metadata, KeySet keySet, bool readDetails, Action<MissingKeyException>? missingKey, CancellationToken token = default)
     {
         var contents = new List<Content>();
-        foreach (var cnmt in metadata)
+        foreach (var (cnmt, entryName) in metadata)
         {
             token.ThrowIfCancellationRequested();
-            var content = new Content(cnmt);
+            var content = new Content(cnmt) { MetadataEntryName = entryName };
             contents.Add(content);
 
             var ncaControlEntry = cnmt.ContentEntries.FirstOrDefault(entry => entry.Type == ContentType.Control);
@@ -62,9 +62,9 @@ internal static class PackageMetadataReader
                 {
                     ReadNca(partition, entries, ncaId, keySet, nca =>
                     {
-                        if (nca.LoadNacp() is not { } nacp) return;
-                        content.NacpData = new NacpData(nacp);
-                        if (readDetails) LoadIcons(nca, content.NacpData, token);
+                        if (nca.LoadNacp() is { } nacp)
+                            content.NacpData = new NacpData(nacp);
+                        if (readDetails) LoadIcons(nca, content, token);
                     });
                 }
                 catch (Exception ex) when (ex is IOException or LibHac.Common.LibHacException or InvalidDataException or NczFormatException or ZstdSharp.ZstdException)
@@ -114,25 +114,25 @@ internal static class PackageMetadataReader
         read(new Nca(keys, (original ?? stream).AsStorage()));
     }
 
-    private static void LoadIcons(Nca nca, NacpData data, CancellationToken token)
+    private static void LoadIcons(Nca nca, Content content, CancellationToken token)
     {
         for (var section = 0; section < NcaExtension.MaxSections; section++)
         {
             if (!nca.Header.IsSectionEnabled(section)) continue;
             using var fs = nca.OpenFileSystem(section, IntegrityCheckLevel.ErrorOnInvalid);
-            foreach (var entry in fs.EnumerateEntries("/", "icon_*.dat", SearchOptions.RecurseSubdirectories))
+            foreach (var entry in fs.EnumerateEntries("/", "icon_*.dat", SearchOptions.RecurseSubdirectories | SearchOptions.CaseInsensitive))
             {
                 token.ThrowIfCancellationRequested();
                 if (entry.Type != DirectoryEntryType.File || entry.Size <= 0 || entry.Size > 4 * 1024 * 1024) continue;
-                var language = Path.GetFileNameWithoutExtension(entry.Name)[5..];
-                if (!Enum.TryParse<NacpLanguage>(language, out var value) || (uint)value >= data.Titles.Count) continue;
-                var title = data.Titles[(int)value];
-                if (title == null) continue;
                 using var file = fs.LoadFile(entry);
                 using var stream = file.AsStream();
                 var icon = new byte[(int)entry.Size];
                 stream.ReadExactly(icon);
-                title.Icon = icon;
+                content.Icons.Add(icon);
+                var language = Path.GetFileNameWithoutExtension(entry.Name)[5..];
+                if (Enum.TryParse<NacpLanguage>(language, ignoreCase: true, out var value) &&
+                    content.NacpData is { } data && (uint)value < data.Titles.Count && data.Titles[(int)value] is { } title)
+                    title.Icon ??= icon;
             }
         }
     }

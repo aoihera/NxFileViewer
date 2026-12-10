@@ -78,6 +78,8 @@ public partial class MainWindow
         public string Structure { get; init; } = "—";
         public string Signature { get; init; } = "—";
         public string Integrity { get; init; } = "—";
+        public string? ContentSignature { get; init; }
+        public string? ContentIntegrity { get; init; }
         public string Size => (Package?.Size ?? Nand?.Size ?? StoredSize)?.ToFileSize() ?? "—";
         public Content? ContentOverride { get; init; }
         public int PartNumber { get; init; }
@@ -90,7 +92,7 @@ public partial class MainWindow
             return values.Length == 0 ? "—" : PreservePackageOrder ? string.Join(" / ", values) : versions ? BatchSummaryValues.Versions(values) : BatchSummaryValues.Text(values);
         }
         public string Title => Package?.Homebrew?.Titles.FirstOrDefault()?.AppName ??
-            SummaryValue(content => content.NacpData?.Titles.FirstOrDefault(title => !string.IsNullOrWhiteSpace(title?.Name))?.Name ?? "");
+            SummaryValue(content => GetContentTitle(content) ?? "");
         public string TitleId => SummaryValue(content => content.TitleId);
         public string Version => SummaryValue(content => content.Version?.Version.ToString() ?? "", true);
         public BatchVersionSortKey VersionSortKey => new(Version);
@@ -227,7 +229,7 @@ public partial class MainWindow
             if (_closed || !ReferenceEquals(_batchCancellation, cancellation)) return;
             BatchProgress.IsIndeterminate = true;
             LogBatchFile(row);
-            var result = StoreActiveBatchArtwork(row) with { VerificationChecks = null };
+            var result = StoreActiveBatchArtwork(row);
             _batchRows.Add(result);
             if (_batchRows.Count % 32 == 0) FlushBatchArtwork();
             RefreshBatchFilter(followResult: result);
@@ -485,7 +487,7 @@ public partial class MainWindow
                 _batchVerifyingPath = null;
                 if (_closed) return;
                 LogBatchFile(updated);
-                updated = StoreActiveBatchArtwork(updated) with { VerificationChecks = null };
+                updated = StoreActiveBatchArtwork(updated);
                 var index = _batchRows.IndexOf(row); if (index >= 0) _batchRows[index] = updated;
                 RefreshBatchFilter(followResult: updated);
                 LogFileSection(row.DisplayPath, [("TRACE", $"Batch verification completed: {updated.Integrity}")]);
@@ -562,11 +564,12 @@ public partial class MainWindow
             (nameof(BatchRow.OutputPath), _text.BatchTable_OutputPath, 280, false),
         })
         {
-            BatchResults.Columns.Add(new DataGridTextColumn
-            {
-                Header = title, Binding = new global::Avalonia.Data.Binding(field),
-                SortMemberPath = BatchSortPath(field), IsVisible = visible, Width = new DataGridLength(width)
-            });
+            var column = CreateBatchTextColumn(field, new global::Avalonia.Data.Binding(field));
+            column.Header = title;
+            column.SortMemberPath = BatchSortPath(field);
+            column.IsVisible = visible;
+            column.Width = new DataGridLength(width);
+            BatchResults.Columns.Add(column);
         }
         foreach (var column in BatchResults.Columns)
         {
@@ -586,7 +589,16 @@ public partial class MainWindow
         foreach (var row in rows)
         {
             if (separate && row.HasMultiplePackages)
-                foreach (var part in row.PackageDetails) yield return part;
+            {
+                var text = Emignatik.NxFileViewer.Localization.LocalizationManager.Instance.Current.Keys;
+                foreach (var part in row.PackageDetails)
+                    yield return part with
+                    {
+                        Signature = part.ContentSignature ?? text.Signature_Unchecked,
+                        Integrity = row.Integrity == text.NcasIntegrity_InProgress
+                            ? row.Integrity : part.ContentIntegrity ?? text.NcasIntegrity_Unchecked
+                    };
+            }
             else yield return row;
         }
     }
@@ -686,7 +698,11 @@ public partial class MainWindow
     }
     private async void ExportBatch(object? sender, RoutedEventArgs e)
     {
-        var rows = ExpandedBatchRows(FilteredBatchRows().DistinctBy(row => row.Path).Select(row => row with { ContentOverride = null, PartNumber = 0 }), _preferences.SharedSettings.BatchExportSeparatePackages).ToArray(); if (rows.Length == 0) return;
+        var filesBySource = _batchRows.ToLookup(row => (row.Path, row.DisplayPath));
+        var selectedFiles = FilteredBatchRows().DistinctBy(row => row.Path)
+            .SelectMany(row => filesBySource[(row.Path, row.DisplayPath)].Take(1));
+        var rows = ExpandedBatchRows(selectedFiles, _preferences.SharedSettings.BatchExportSeparatePackages).ToArray();
+        if (rows.Length == 0) return;
         try
         {
             var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions { Title = _text.BatchIntegrity_Export, SuggestedFileName = _preferences.SharedSettings.BatchExportExcel ? "NxFileViewer-Batch.xlsx" : "NxFileViewer-Batch.csv", DefaultExtension = _preferences.SharedSettings.BatchExportExcel ? "xlsx" : "csv", FileTypeChoices = new[] { new FilePickerFileType("Excel") { Patterns = new[] { "*.xlsx" } }, new FilePickerFileType("CSV") { Patterns = new[] { "*.csv" } }, new FilePickerFileType("JSON") { Patterns = new[] { "*.json" } } }, ShowOverwritePrompt = true });
