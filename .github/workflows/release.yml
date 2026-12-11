@@ -9,6 +9,14 @@ on:
 
 # Each line selects one platform, file format and .NET variant. Use ## to disable it.
 env:
+  RELEASE_RUNNERS: |
+    Windows windows-latest
+    Linux ubuntu-latest
+    macOS macos-latest
+  PRERELEASE_RUNNERS: |
+    Windows windows-latest
+    Linux ubuntu-latest
+    macOS macos-latest
   RELEASE_TARGETS: |
     Windows arch win-x64
     Windows arch win-x86
@@ -99,8 +107,9 @@ jobs:
           "prerelease=$prerelease" >> $env:GITHUB_OUTPUT
 
           $selection = if ($prerelease -eq 'true') { $env:PRERELEASE_TARGETS } else { $env:RELEASE_TARGETS }
+          $runners = if ($prerelease -eq 'true') { $env:PRERELEASE_RUNNERS } else { $env:RELEASE_RUNNERS }
           . ./tools/Publish-WorkflowTargets.ps1
-          "matrix=$(Get-WorkflowPublishMatrix $selection | ConvertTo-Json -Depth 5 -Compress)" >> $env:GITHUB_OUTPUT
+          "matrix=$(Get-WorkflowPublishMatrix $selection $runners | ConvertTo-Json -Depth 5 -Compress)" >> $env:GITHUB_OUTPUT
 
   avalonia:
     name: Avalonia (${{ matrix.platform }})
@@ -108,7 +117,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.validate.outputs.matrix) }}
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.runnerLabels }}
     env:
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
     steps:

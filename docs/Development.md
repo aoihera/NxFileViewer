@@ -63,6 +63,14 @@ The Build workflow provides separate artifacts retained for seven days. Release
 ZIPs belong in GitHub Releases for permanent downloads and application updates.
 See [update packages and release automation](Application-updates.md).
 
+In the Windows Publish GUI, open **GitHub workflows** to configure the
+packaging runner for each platform and for Build, Release and Prerelease
+independently. Enter a GitHub-hosted runner label such as `macos-latest`, or
+comma-separated self-hosted labels such as `self-hosted, macOS, X64, self-macos`.
+GitHub queues the job until a runner matching all of its labels is available.
+Self-hosted macOS runners need PowerShell 7 (`pwsh`) on the runner service's
+PATH. The editor saves runner selections to the local workflow YAML files.
+
 ## Individual executables
 
 Select any of these switches to build only the requested EXEs:

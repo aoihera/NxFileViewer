@@ -698,40 +698,67 @@ function Show-PublishWorkflowDialog($Owner, [string]$RepositoryRoot, $Translate=
     $dialog = New-Object System.Windows.Forms.Form
     $dialog.Text = & $Translate 'GitHub-Workflows bearbeiten'
     $dialog.StartPosition = 'CenterParent'
-    $dialog.ClientSize = New-Object System.Drawing.Size(595, 540)
+    $dialog.ClientSize = New-Object System.Drawing.Size(955, 605)
     $dialog.FormBorderStyle = 'FixedDialog'
     $dialog.MaximizeBox = $false
     $dialog.MinimizeBox = $false
     $table = New-Object System.Windows.Forms.Panel
-    $table.SetBounds(0,0,590,487)
+    $table.SetBounds(0,0,950,552)
     $table.AutoScroll = $true
     $dialog.Controls.Add($table)
     $fields = @{}
     $initial = @{}
+    $initialRunners = @{}
+    $runnerFields = @{}
+    $platforms = @(Get-WorkflowPublishPlatforms)
+    $hint = New-Object System.Windows.Forms.Label
+    $hint.Text = & $Translate 'Runner-Labels mit Komma trennen. Beispiel: self-hosted, macOS, X64, self-macos'
+    $hint.SetBounds(15, 42, 180, 80)
+    $table.Controls.Add($hint)
     $x = 300
     try {
         foreach ($key in $columns.Keys) {
             $path = $paths[$key]
             $selection = (Get-WorkflowTargetBlock $sources[$path] $key).Value
-            $null = Get-WorkflowPublishMatrix $selection
+            $runnerKey = $key -replace '_TARGETS$', '_RUNNERS'
+            $runnerSelection = (Get-WorkflowTargetBlock $sources[$path] $runnerKey).Value
+            $null = Get-WorkflowPublishMatrix $selection $runnerSelection
+            $configuredRunners = Get-WorkflowRunnerLabels $runnerSelection
             $enabled = @(Get-WorkflowPublishSelection $selection)
             $initial[$key] = @($targets | Where-Object { $_ -in $enabled })
             $header = New-Object System.Windows.Forms.Label
             $header.Text = $columns[$key]
             $header.TextAlign = 'MiddleCenter'
-            $header.SetBounds($x, 12, 85, 24)
+            $header.SetBounds($x, 12, 200, 24)
             $table.Controls.Add($header)
+            $runnerFields[$key] = @{}
+            $initialRunners[$key] = @(for ($i=0; $i -lt $platforms.Count; $i++) {
+                $platform = $platforms[$i]
+                $field = New-Object System.Windows.Forms.TextBox
+                $field.SetBounds($x, (40+27*$i), 198, 24)
+                $field.AccessibleName = "$($columns[$key]): $($platform.platform) Runner"
+                $field.Text = if ($configuredRunners[$platform.platform]) { $configuredRunners[$platform.platform] -join ', ' } else { $platform.os }
+                $runnerFields[$key][$platform.platform] = $field
+                $table.Controls.Add($field)
+                "$($platform.platform) $($field.Text)"
+            })
             $fields[$key] = @{}
             for ($i=0; $i -lt $targets.Count; $i++) {
                 $target = $targets[$i]
                 $check = New-Object System.Windows.Forms.CheckBox
-                $check.SetBounds(($x+34), (40+26*$i), 23, 24)
+                $check.SetBounds(($x+88), (130+26*$i), 23, 24)
                 $check.AccessibleName = "$($columns[$key]): $target"
                 $check.Checked = $target -in $enabled
                 $table.Controls.Add($check)
                 $fields[$key][$target] = $check
             }
-            $x += 85
+            $x += 207
+        }
+        for ($i=0; $i -lt $platforms.Count; $i++) {
+            $label = New-Object System.Windows.Forms.Label
+            $label.Text = "$($platforms[$i].platform) Runner"
+            $label.SetBounds(202, (43+27*$i), 95, 24)
+            $table.Controls.Add($label)
         }
         for ($i=0; $i -lt $targets.Count; $i++) {
             $target = $targets[$i] -creplace ' without-net$', (' / ' + (& $Translate 'ohne .NET')) -creplace ' with-net$', (' / ' + (& $Translate 'mit .NET'))
@@ -744,19 +771,19 @@ function Show-PublishWorkflowDialog($Owner, [string]$RepositoryRoot, $Translate=
             }
             $label = New-Object System.Windows.Forms.Label
             $label.Text = & $Translate $target
-            $label.SetBounds(15, (43+26*$i), 275, 24)
+            $label.SetBounds(15, (133+26*$i), 275, 24)
             $table.Controls.Add($label)
         }
         $save = New-Object System.Windows.Forms.Button
         $save.Text = & $Translate 'YAML speichern'
         $save.DialogResult = 'OK'
-        $save.SetBounds(285, 494, 130, 32)
+        $save.SetBounds(665, 559, 130, 32)
         $dialog.Controls.Add($save)
         $dialog.AcceptButton = $save
         $cancel = New-Object System.Windows.Forms.Button
         $cancel.Text = & $Translate 'Abbrechen'
         $cancel.DialogResult = 'Cancel'
-        $cancel.SetBounds(425, 494, 130, 32)
+        $cancel.SetBounds(805, 559, 130, 32)
         $dialog.Controls.Add($cancel)
         $dialog.CancelButton = $cancel
         while ($dialog.ShowDialog($Owner) -eq 'OK') {
@@ -768,11 +795,20 @@ function Show-PublishWorkflowDialog($Owner, [string]$RepositoryRoot, $Translate=
                 }
                 $updates = @{}
                 foreach ($key in $columns.Keys) {
-                    if (($selected[$key] -join "|") -ceq ($initial[$key] -join "|")) { continue }
+                    $runnerEntries = @(foreach ($platform in $platforms) {
+                        $labels = $runnerFields[$key][$platform.platform].Text.Trim()
+                        if (!$labels) { $labels = $platform.os }
+                        "$($platform.platform) $labels"
+                    })
+                    $targetsChanged = ($selected[$key] -join '|') -cne ($initial[$key] -join '|')
+                    $runnersChanged = ($runnerEntries -join '|') -cne ($initialRunners[$key] -join '|')
+                    if (!$targetsChanged -and !$runnersChanged) { continue }
                     $path = $paths[$key]
+                    $runnerKey = $key -replace '_TARGETS$', '_RUNNERS'
                     if (!$updates.ContainsKey($path)) { $updates[$path] = [IO.File]::ReadAllText($path) }
-                    $updates[$path] = Set-WorkflowTargetBlock $updates[$path] $key $selected[$key]
-                    $null = Get-WorkflowPublishMatrix (Get-WorkflowTargetBlock $updates[$path] $key).Value
+                    if ($targetsChanged) { $updates[$path] = Set-WorkflowTargetBlock $updates[$path] $key $selected[$key] }
+                    $null = Get-WorkflowPublishMatrix (Get-WorkflowTargetBlock $updates[$path] $key).Value ($runnerEntries -join "`n")
+                    if ($runnersChanged) { $updates[$path] = Set-WorkflowListBlock $updates[$path] $runnerKey $runnerEntries }
                 }
                 foreach ($path in $updates.Keys) { [IO.File]::WriteAllText($path, $updates[$path]) }
                 return $true

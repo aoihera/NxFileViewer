@@ -6,6 +6,10 @@ on:
 
 # Edit these targets here or in Publish.ps1 > GitHub workflows.
 env:
+  BUILD_RUNNERS: |
+    Windows windows-latest
+    Linux ubuntu-latest
+    macOS self-hosted, macOS, X64, self-macos
   BUILD_TARGETS: |
     Windows arch win-x64
     Windows arch win-x86
@@ -44,7 +48,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           . ./tools/Publish-WorkflowTargets.ps1
-          $matrix = Get-WorkflowPublishMatrix $env:BUILD_TARGETS
+          $matrix = Get-WorkflowPublishMatrix $env:BUILD_TARGETS $env:BUILD_RUNNERS
           "matrix=$(ConvertTo-Json -InputObject $matrix -Depth 5 -Compress)" >> $env:GITHUB_OUTPUT
 
   test:
@@ -81,7 +85,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.targets.outputs.matrix) }}
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.runnerLabels }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6

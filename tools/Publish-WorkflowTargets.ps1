@@ -41,8 +41,24 @@ function Get-WorkflowPublishSelection([string]$Selection) {
     $targets = @($targets | Where-Object { $_ -ne 'compatibility' })
     $targets
 }
-function Get-WorkflowPublishMatrix([string]$Selection) {
+function Get-WorkflowRunnerLabels([string]$Selection) {
+    $runners = @{}
+    foreach ($line in ($Selection -split '\r?\n')) {
+        $entry = ($line -replace '#.*$').Trim()
+        if (!$entry) { continue }
+        if ($entry -notmatch '^(Windows|Linux|macOS)\s+(.+)$') { throw "Invalid workflow runner entry: $entry" }
+        $platform = $Matches[1]
+        $labels = @($Matches[2] -split ',' | ForEach-Object { $_.Trim() })
+        if ($runners.ContainsKey($platform) -or @($labels | Where-Object { $_ -notmatch '^[A-Za-z0-9][A-Za-z0-9_.-]*$' }).Count) {
+            throw "Invalid or duplicate runner labels for $platform. Separate labels with commas."
+        }
+        $runners[$platform] = $labels
+    }
+    return $runners
+}
+function Get-WorkflowPublishMatrix([string]$Selection, [string]$RunnerSelection) {
     $targets = @(Get-WorkflowPublishSelection $Selection)
+    $runners = Get-WorkflowRunnerLabels $RunnerSelection
     $platforms = @(foreach ($platform in Get-WorkflowPublishPlatforms) {
         $runtimes = @($platform.runtimes | Where-Object { "$($platform.platform) arch $_" -in $targets })
         $formats = @{}
@@ -59,7 +75,8 @@ function Get-WorkflowPublishMatrix([string]$Selection) {
             @{ format=$format; runtimes=$nativeRuntimes; variants=$formats[$format] }
         })
         @{
-            platform=$platform.platform; os=$platform.os; runtimes=$runtimes
+            platform=$platform.platform; runtimes=$runtimes
+            runnerLabels=@(if ($runners[$platform.platform]) { $runners[$platform.platform] } else { $platform.os })
             zipVariants=@(if ($formats.Zip) { $formats.Zip })
             nativePackages=$nativePackages
             appImage = $formats.ContainsKey('AppImage')
@@ -77,11 +94,15 @@ function Get-WorkflowTargetBlock([string]$Source,[string]$Name) {
     $matches[0].Groups['body']
 }
 function Set-WorkflowTargetBlock([string]$Source,[string]$Name,[string[]]$Targets) {
+    $lines = foreach ($target in Get-WorkflowPublishTargets) {
+        if ($target -in $Targets) { $target } else { "## $target" }
+    }
+    Set-WorkflowListBlock $Source $Name $lines
+}
+function Set-WorkflowListBlock([string]$Source,[string]$Name,[string[]]$Entries) {
     $block = Get-WorkflowTargetBlock $Source $Name
     $newline = if ($Source.Contains("`r`n")) { "`r`n" } else { "`n" }
-    $lines = foreach ($target in Get-WorkflowPublishTargets) {
-        if ($target -in $Targets) { "    $target" } else { "    ## $target" }
-    }
+    $lines = $Entries | ForEach-Object { "    $_" }
     $replacement = ($lines -join $newline) + $newline
     $Source.Remove($block.Index,$block.Length).Insert($block.Index,$replacement)
 }

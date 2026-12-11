@@ -75,6 +75,7 @@
     'Projektdateien werden beim Uebernehmen geschrieben. Profilwerte mit ''Profil speichern'' sichern.' = 'Apply updates project files. Use ''Save profile'' to keep profile values.'
     'Uebernehmen' = 'Apply'
     'GitHub-Workflows bearbeiten' = 'Edit GitHub workflows'
+    'Runner-Labels mit Komma trennen. Beispiel: self-hosted, macOS, X64, self-macos' = 'Separate runner labels with commas. Example: self-hosted, macOS, X64, self-macos'
     'YAML speichern' = 'Save YAML'
     '{0}: mindestens ein Ziel auswaehlen.' = '{0}: select at least one target.'
     '4.0.0-beta.1 bis 4.0.x / Windows-Hilfsupdater' = '4.0.0-beta.1 to 4.0.x / Windows updater'
